@@ -9,7 +9,7 @@ Compute Bench 的项目名、Python 包和 CLI 分别为 `compute-bench`、`comp
 | 概念 | 回答的问题 | 输入 | 产物 | 环境相关性 |
 | --- | --- | --- | --- | --- |
 | 测试方案 Test plan | 怎么测才算有效 | 冻结的负载模型 | plan JSON + test-plan.md | 环境无关 |
-| 环境构建 Environment build | 环境怎么来、怎么实现 | 机型、节点类型、压缩/放大、地域、集群 | 已检视环境 | 实现面 |
+| 环境构建 Environment build | 环境怎么来、怎么实现 | 实例规格、节点实现、平台能力与策略、地域和集群 | 已检视环境 | 实现面 |
 | 环境描述 Inspected environment | 环境怎么用 | 环境构建的产出 | 连接方式 + 节点筛选 + 实测能力事实 | 只暴露使用面 |
 | 执行计划 Execution plan | 这次跑什么、在哪跑、环境是否合规 | 冻结方案 + 已检视环境 | setup：job + 一次性校验结论 | 绑定二者 |
 | 测试执行 Execution | 按计划跑、采证据 | 执行计划 | 封存的原始证据 | 只见使用面 |
@@ -17,14 +17,14 @@ Compute Bench 的项目名、Python 包和 CLI 分别为 `compute-bench`、`comp
 
 ### 使用面与实现面
 
-环境有两面。**实现面**由环境构建负责：platform、provider / adapter、机型、压缩与放大开关、地域集群、Terraform 与平台能力 configure。**使用面**是测试执行唯一可见的部分：connection_ref + context（怎么连）、node_groups 的 selector / nodes（怎么筛）、cluster_uid / node uid / capacity / architecture（实际是什么）、metrics_source（怎么采）。inspect 把实现面折算为使用面，并同时核验能力是否按声明生效；测试执行不读实现面字段，不因 platform 不同走不同分支。
+环境有两面。**实现面**由环境构建负责：platform、provider / adapter、实例规格、能力声明与策略、地域集群、Terraform 与平台能力 configure。**使用面**是测试执行唯一可见的部分：connection_ref + context（怎么连）、node_groups 的 selector / nodes（怎么筛）、cluster_uid / node uid / capacity / architecture（实际是什么）、metrics_source（怎么采）。inspect 把实现面折算为使用面，并同时核验能力是否按声明生效；测试执行不读实现面字段，不因 platform 不同走不同分支。
 
 ### 校验归属
 
-- **规格合法性**（ratio ≥ 1、compression 为布尔、group id 格式）属实现面自身，留在环境构建的 spec 校验。
-- **能力与声明一致性**（压缩是否真的生效、ratio 是否为声明值）由环境构建的 inspect 完成，结论随使用面一起封存。
+- **规格合法性**（字段类型、取值范围、节点组标识格式）属实现面自身，留在环境构建的 spec 校验。
+- **能力与声明一致性**（实际组件、策略和节点能力是否符合声明）由环境构建的 inspect 完成，结论随使用面一起封存。
 - **执行就绪**（身份唯一、分组完整、节点数满足计划、能力校验结论全通过）在执行计划阶段一次性完成并封存；测试执行不再重复判断环境是否合规。
-- 执行时仅保留**最小漂移检测**：node uid 与物理 capacity 是否与执行计划封存值一致，用于保护证据完整性；它只读使用面字段，不含 platform / compression / ratio 语义。
+- 执行时仅保留**最小漂移检测**：node uid 与物理 capacity 是否与执行计划封存值一致，用于保护证据完整性；它只读使用面字段，不解释平台名或具体特性字段的语义。
 
 ## 模块
 
@@ -63,13 +63,15 @@ Compute Bench 的项目名、Python 包和 CLI 分别为 `compute-bench`、`comp
 
 适配器在环境描述中发布 `usage`，执行和分析只读这一块，不按平台名分支：
 
-| 字段 | 含义 | TKE 取值 |
+| 字段 | 结构 | 通用语义 |
 | --- | --- | --- |
-| `virtual_resources` | 运行期会变化的虚拟容量键，漂移检测时排除 | `gocrane.io/cpu`、`gocrane.io/memory` |
-| `feature_keys` | 标识节点类型的节点组字段，用于配对 | kind、instance_type、compression、memory_ratio、cpu_ratio |
-| `pod_feature_checks` | 特性 → Pod 注解，测量开始与结束时须与节点期望一致 | compression → `gocrane.io/memory-compression` |
-| `effect_factors` | 可单独归因的特性、前置条件和配对指标 | compression：仅原生、无放大，指标 `pod_memory_p95` |
-| `policy_block_markers` | 表示负载保护（非物理容量）的调度消息 | `Exceed overload threshold` |
+| `virtual_resources` | 资源键数组 | 标记运行期变化的虚拟资源键，在物理容量漂移检测中排除；不替代物理容量测量 |
+| `feature_keys` | 节点组字段名数组 | 标识配置差异，用于配对控制；具体字段由适配器使用面发布 |
+| `pod_feature_checks` | 特性到检查规则的映射 | 声明 Pod 注解及认可值，测量前后核对实际值与节点期望 |
+| `effect_factors` | 特性到归因规则的映射 | 声明前置条件、通用指标和作用范围；没有规则不生成单因素效果 |
+| `policy_block_markers` | 调度消息标记数组 | 区分负载保护与物理容量不足，标记内容由适配器提供 |
+
+平台专属字段、资源键与规则的具体取值见[平台环境 demo](demos/tke-environment.md#适配器使用面示例)。通用执行器不解释这些名字；特性开关和节点策略不能反向成为工作负载或套件模板的依赖。
 
 在引入 `usage` 块之前封存的环境描述，按其 platform 对应适配器的默认值回填，归档证据仍按原规则复算。
 
@@ -131,7 +133,7 @@ Compute Bench 的项目名、Python 包和 CLI 分别为 `compute-bench`、`comp
 
 HTTP 到达时间独立于响应速度，使用有界队列。排队延迟计入延迟，丢弃和超出窗口的收尾结果分别计数。正式窗口完成量用于成功 QPS；正式窗口内开始请求的延迟和错误包括收尾，避免忽略慢请求。客户端 CPU 与实际计数一并保存。
 
-采样记录真实时间、节点 boot ID、Pod UID 及原始计数。内存分项不混算；节点整机物理内存已包含压缩后端。时间加权内存均值、P95 和采样峰值分别保留；CPU 标注实际差分窗口。缺样、计数器重置、身份变化和缺失 OOM 指标均不能被替换成零。
+采样记录真实时间、节点 boot ID、Pod UID 及原始计数。内存分项不混算；节点整机物理内存已包含系统组件与平台运行开销。时间加权内存均值、P95 和采样峰值分别保留；CPU 标注实际差分窗口。缺样、计数器重置、身份变化和缺失 OOM 指标均不能被替换成零。
 
 每个副本独立验收 QPS、P99、错误及余量。节点预算按每节点验证。结果分为 passed、failed、inconclusive；能力边界只来自实际测试步骤。smoke 与正式、长稳资格分开展示。
 

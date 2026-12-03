@@ -15,7 +15,7 @@ Java、Go 参考程序和用户工作负载使用同一执行器、资源采集�
 
 数据量、种子、模式、计算量由环境变量配置，并随计划冻结。Java 的 JVM 参数与 Go 的 GOGC、GOMEMLIMIT、GOMAXPROCS 同样固定。Java/Go 分别跨环境比较，跨语言对比反映实现与运行时的组合效果。
 
-应用实际读取至少一个冷区页才返回 `true`。这是应用访问分类，不表示该页已被内核回收、压缩或换出。若将每请求冷区页数设为 0，逐响应标记始终为 false；旧版 /stats 的冷分支计数口径不变。通用 Java/Go 模板默认按 `/touched_cold` 分桶。已有 heap-1g 镜像和计划不修改；要对同一模型采集触冷延迟，需构建新版镜像、使用真实 digest，在计划副本的 HTTP driver 中启用分桶后重新冻结。
+应用实际读取至少一个冷区页才返回 `true`。这是应用访问分类，不证明对应页面在内核中的状态。若将每请求冷区页数设为 0，逐响应标记始终为 false；旧版 /stats 的冷分支计数口径不变。通用 Java/Go 模板默认按 `/touched_cold` 分桶。已有 heap-1g 镜像和计划不修改；要对同一模型采集触冷延迟，需构建新版镜像、使用真实 digest，在计划副本的 HTTP driver 中启用分桶后重新冻结。
 
 ## 业务 key 查询
 
@@ -83,7 +83,7 @@ success_qps 严格等于窗口内 success / duration_seconds。可附 latency_to
 
 默认 node_agent 在选定节点读取 host proc/cgroup，返回 schema_version、time、boot_id、node 和以 Pod UID 索引的 pods。兼容 JSON 数据源可通过 metrics_source.url_template 替换 URL，支持 `{node}`、原始 `{internal_ip}` 和自动给 IPv6 加方括号的 `{internal_host}`；默认用 `{internal_host}`，框架追加 pod_uid 查询参数。安装内置采集器时默认保持 IPv4 监听；IPv6 节点可设置 `metrics_source.bind_address` 为 `::`。定制采集源可提供 `cpu_model`、`cpu_logical_count`、`memory_total_bytes` 作为同规格证据。
 
-node 必需字段为 memory_total_bytes、physical_used_bytes、memory_available_bytes、cpu_seconds，boot_id 为稳定启动标识。每个 pod 必需 memory_bytes、memory_limit_bytes、cpu_seconds、oom_kills；RSS、working set、major_faults、swap 和压缩字节数按能力附加。CPU 单位为累计秒，内存为字节，time 为 Unix 秒。字段不可用用 null 表示。
+node 必需字段为 memory_total_bytes、physical_used_bytes、memory_available_bytes、cpu_seconds，boot_id 为稳定启动标识。每个 pod 必需 memory_bytes、memory_limit_bytes、cpu_seconds、oom_kills；RSS、working set、major_faults、swap 和平台专属诊断计数器按能力附加。CPU 单位为累计秒，内存为字节，time 为 Unix 秒。字段不可用用 null 表示。
 
 已有 Prometheus 使用 kind=prometheus、url、freshness_query 和 queries.node/queries.pod 映射。每条查询返回唯一序列；模板变量使用 `<node>`、`<internal_ip>`、`<pod>`、`<namespace>`、`<pod_uid>`，避免与 PromQL 花括号混淆。freshness_query 返回实际抓取年龄秒，超过 max_age_seconds 拒绝采样。queries.node.boot_id 可映射节点启动时间。
 

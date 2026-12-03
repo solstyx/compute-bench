@@ -48,9 +48,9 @@ compute-bench env configure --spec config/environments/existing.json --out .loca
 
 采集器只调度到选定节点，挂载只读 host proc/cgroup，默认监听节点内网 9990 端口。由集群网络策略或安全组限制访问范围。采样缺失保持证据不足，working set 不代替物理内存。
 
-## 构建 TKE 环境
+## 构建 TKE 环境（demo）
 
-完整的通用构建说明见 [TKE 环境构建](docs/tke-environment.md)。
+平台构建示例见 [TKE 环境构建 demo](docs/demos/tke-environment.md)；通用文档入口见[文档导航](docs/README.md)。
 
 修改 TKE 样例中的地域、已有 VPC/子网、安全组、SSH key ID、Kubernetes/OS 版本和机型。云凭证通过 Terraform Provider 的环境变量读取。提供普通节点及原生节点的压缩开关、内存放大开关五种组合，可以删除不需要的组。
 
@@ -130,4 +130,4 @@ python3 -m compute_bench score --spec config/scoring/my-workers.json --out repor
 
 长稳和价格缺失时，报告仍发布通过正式准入的等负载内存节省、CPU/P99 代价和同预算已验证 Pod 密度差异，分别标注技术试验、长稳、价格及完整选型资格。总分和总排名为空；逐轮测量和失败阶梯保留在 HTML 与 `measurements.csv`，不通过修改权重制造优势。
 
-新增场景类型、驱动、钩子、指标源或云平台适配器的方法见[架构 · 扩展点](docs/architecture.md#扩展点)。更多说明见[架构](docs/architecture.md)、[自定义工作负载接口](docs/workload-interface.md)和[本次软件验证记录](docs/validation.md)。历史代码和实验材料已迁出项目，日常构建、验证和新报告不依赖历史包。
+新增场景类型、驱动、钩子、指标源或云平台适配器的方法见[架构 · 扩展点](docs/architecture.md#扩展点)。更多说明见[架构](docs/architecture.md)、[自定义工作负载接口](docs/workload-interface.md)和[历史软件验证记录](docs/validation.md)。历史代码和实验材料已迁出项目，日常构建、验证和新报告不依赖历史包。
