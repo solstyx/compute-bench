@@ -1,0 +1,26 @@
+{
+  "addon": "qosagent",
+  "addon_version": "1.1.23",
+  "platform": "linux/amd64",
+  "registry": "ccr.ccs.tencentyun.com/tkeimages",
+  "components": {
+    "qos-agent": {
+      "repository": "offline-scheduling-agent",
+      "tag": "v1.8.11",
+      "index": "sha256:9ae613ec5f22a6950c9cb94ab29ca839c50954c1db4df83f5b1fc01ef3fb951b",
+      "manifest": "sha256:7d21f847c95d44400bbee240ac35d8aee0d76212ec1062c59ce6d89892865765"
+    },
+    "umrd": {
+      "repository": "umrd",
+      "tag": "v1.8.7",
+      "index": "sha256:65385f5aea1aa15ab625a720aef7b30c62e770381310794cdeb080968cdfb44c",
+      "manifest": "sha256:6d5f8cbb55548e4cd2d992cfc9ee10402e133347d53c6d3ef450fbc82093f485"
+    },
+    "crane-agent": {
+      "repository": "crane-agent",
+      "tag": "v1.7.5",
+      "index": "sha256:83e746de7df389c5910f4360d271c17ba9d470ad87a94ea0860bba534a9c17ce",
+      "manifest": "sha256:67ad0d66725721ce0b7e35d84ef5eecb2809e59e45b2f72d244ca6cd3e27b40e"
+    }
+  }
+}

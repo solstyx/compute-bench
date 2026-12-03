@@ -1,0 +1,9 @@
+{
+  "id": "density",
+  "kind": "density",
+  "replica_steps": [4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+  "node_count": 1,
+  "target_qps": 200,
+  "qps_scope": "per_replica",
+  "memory_budget": "14607009792"
+}

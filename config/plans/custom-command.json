@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "id": "custom-command",
+  "workload": {
+    "id": "customer-api-v1",
+    "deployment": {
+      "kind": "image",
+      "image": "registry.example.com/compute-bench/customer:replace-with-built-image",
+      "port": 8080,
+      "resources": {
+        "requests": {
+          "cpu": "250m",
+          "memory": "1Gi"
+        },
+        "limits": {
+          "cpu": "1",
+          "memory": "1Gi"
+        }
+      }
+    },
+    "readiness": {
+      "kind": "http",
+      "path": "/healthz"
+    },
+    "prepare": {
+      "kind": "none"
+    },
+    "verify": {
+      "kind": "http",
+      "path": "/dataset/status",
+      "expect": {
+        "status_codes": [
+          200
+        ],
+        "json_checks": [
+          {
+            "pointer": "/loaded",
+            "equals": true
+          },
+          {
+            "pointer": "/version",
+            "equals": "fixture-v1"
+          }
+        ]
+      }
+    }
+  },
+  "driver": {
+    "kind": "command",
+    "version": "example-v1",
+    "argv": [
+      "python3",
+      "-m",
+      "workload.custom.driver",
+      "--input",
+      "{input}",
+      "--output",
+      "{output}"
+    ],
+    "request": {
+      "kind": "http",
+      "concurrency": 8,
+      "timeout_seconds": 5,
+      "request": {
+        "method": "POST",
+        "path": "/api/query",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "dataset": "fixture-v1",
+          "query": "example"
+        }
+      },
+      "success": {
+        "status_codes": [
+          200
+        ],
+        "json_checks": [
+          {
+            "pointer": "/code",
+            "equals": 0
+          }
+        ]
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "id": "equal-qps",
+      "kind": "fixed_qps",
+      "replicas": 1,
+      "target_qps": 200,
+      "qps_scope": "total"
+    },
+    {
+      "id": "density",
+      "kind": "density",
+      "replica_steps": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "target_qps": 200,
+      "qps_scope": "per_replica",
+      "memory_budget": "12Gi"
+    }
+  ],
+  "measurement": {
+    "sample_interval_seconds": 5,
+    "max_sample_gap_seconds": 15,
+    "prepare_timeout_seconds": 300,
+    "converge_seconds": 60
+  },
+  "acceptance": {
+    "qps_min_ratio": 0.95,
+    "p99_max_ms": 100,
+    "error_rate_max": 0.001,
+    "memory_headroom_min_ratio": 0.1,
+    "qps_comparison_tolerance": 0.02,
+    "memory_comparison_tolerance": 0.02
+  }
+}

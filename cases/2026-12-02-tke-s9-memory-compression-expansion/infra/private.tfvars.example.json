@@ -1,0 +1,18 @@
+{
+  "vpc_id": "",
+  "subnet_id": "",
+  "benchmark_subnet_cidr": "",
+  "management_ssh_cidr": "",
+  "ssh_public_key_path": "",
+  "cluster_os": "tlinux3.1x86_64",
+  "bootstrap_image_id": "",
+  "official_qosagent_version": "1.1.23",
+  "existing_qosagent_raw_values": null,
+  "extra_tags": {},
+  "cluster_version": "1.34.1",
+  "plain_node_os": "tlinux3.1x86_64",
+  "service_cidr": "",
+  "create_bootstrap": true,
+  "batch_tag": "",
+  "existing_control_plane_tags": null
+}

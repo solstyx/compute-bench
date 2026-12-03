@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "plan_ref": "../../.local/java-frozen.json",
+  "environment_refs": [
+    "../../.local/environment.json"
+  ],
+  "profile": "smoke",
+  "case_selection": [
+    "equal-qps"
+  ],
+  "output": "../../runs/java-smoke",
+  "seed": 1
+}

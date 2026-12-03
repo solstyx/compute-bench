@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "mode": "formal_supported_cgroup_v1",
+  "kubernetes_minor": "1.34",
+  "os_image": "TencentOS Server 3.1",
+  "cgroup_version": 1,
+  "cgroup_driver": "cgroupfs",
+  "native_mode": "CXM",
+  "official_components_required": true,
+  "runtime_compression_required": true,
+  "performance_metrics": "generic_only",
+  "kernel_prefix": "5.4."
+}

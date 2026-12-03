@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "id": "go-key-lookup",
+  "workload": {
+    "id": "go-catalog-v1",
+    "deployment": {
+      "kind": "image",
+      "image": "registry.example.com/compute-bench/go-key-lookup:replace-with-built-image",
+      "port": 8080,
+      "env": {
+        "CATALOG_RECORDS": "65536",
+        "CATALOG_HOT_KEYS": "1024",
+        "CATALOG_SEED": "1",
+        "GOMAXPROCS": "1",
+        "GOGC": "100",
+        "GOMEMLIMIT": "384MiB"
+      },
+      "resources": {
+        "requests": {
+          "cpu": "250m",
+          "memory": "128Mi"
+        },
+        "limits": {
+          "cpu": "1",
+          "memory": "512Mi"
+        }
+      }
+    },
+    "readiness": {
+      "kind": "http",
+      "path": "/healthz"
+    },
+    "prepare": {
+      "kind": "none"
+    },
+    "verify": {
+      "kind": "http",
+      "path": "/dataset/status",
+      "expect": {
+        "status_codes": [
+          200
+        ],
+        "json_checks": [
+          {
+            "pointer": "/loaded",
+            "equals": true
+          },
+          {
+            "pointer": "/version",
+            "equals": "catalog-v1"
+          },
+          {
+            "pointer": "/records",
+            "equals": 65536
+          },
+          {
+            "pointer": "/hot_keys",
+            "equals": 1024
+          },
+          {
+            "pointer": "/seed",
+            "equals": 1
+          }
+        ]
+      }
+    }
+  },
+  "driver": {
+    "kind": "http",
+    "concurrency": 4,
+    "timeout_seconds": 5,
+    "request": {
+      "method": "POST",
+      "path": "/api/step",
+      "sequence_query": "seq"
+    },
+    "success": {
+      "status_codes": [
+        200
+      ],
+      "json_checks": [
+        {
+          "pointer": "/ok",
+          "equals": true
+        }
+      ]
+    },
+    "latency_split": {
+      "pointer": "/updated",
+      "true_label": "update",
+      "false_label": "lookup"
+    }
+  },
+  "scenarios": [
+    {
+      "id": "equal-qps",
+      "kind": "fixed_qps",
+      "replicas": 1,
+      "target_qps": 200,
+      "qps_scope": "per_replica"
+    }
+  ],
+  "measurement": {
+    "sample_interval_seconds": 5,
+    "max_sample_gap_seconds": 15,
+    "prepare_timeout_seconds": 120,
+    "converge_seconds": 10
+  },
+  "acceptance": {
+    "qps_min_ratio": 0.95,
+    "p99_max_ms": 100,
+    "error_rate_max": 0.001,
+    "memory_headroom_min_ratio": 0.1,
+    "qps_comparison_tolerance": 0.02,
+    "memory_comparison_tolerance": 0.02
+  }
+}

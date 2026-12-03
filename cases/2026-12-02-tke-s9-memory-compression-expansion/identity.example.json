@@ -1,0 +1,21 @@
+{
+  "environment_id": "",
+  "cluster_uid": "",
+  "groups": {
+    "plain": {
+      "kind": "ordinary",
+      "pool_id": "",
+      "nodes": []
+    },
+    "compressed": {
+      "kind": "native",
+      "pool_id": "",
+      "nodes": []
+    },
+    "amplified": {
+      "kind": "native",
+      "pool_id": "",
+      "nodes": []
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "balanced-worker-selection-v1",
+  "currency": "CNY",
+  "calibrated": false,
+  "calibration_note": "示意锚点。按冻结业务、SLO、物理内存预算和采购目标校准后，再设置 calibrated=true；成本单位沿用执行配置的 currency。",
+  "fixed_case": "equal-qps",
+  "density_case": "density",
+  "metrics": {
+    "capacity_qps": {"weight": 20, "good": 1600, "bad": 200, "unit": "successful requests/second"},
+    "p99_ms": {"weight": 15, "good": 10, "bad": 200, "unit": "milliseconds"},
+    "memory_gib": {"weight": 15, "good": 2, "bad": 16, "unit": "GiB; whole node, includes cache"},
+    "cpu_seconds_per_1000": {"weight": 10, "good": 0.5, "bad": 10, "unit": "core seconds/1000 successful requests"},
+    "repeat_p99_cv": {"weight": 10, "good": 0.02, "bad": 0.2, "unit": "sample stdev/mean"},
+    "long_p99_ratio": {"weight": 10, "good": 1, "bad": 2, "unit": "long P99/formal median P99"},
+    "cost_per_million": {"weight": 15, "good": 0.2, "bad": 3, "unit": "currency/million successful requests"},
+    "ready_seconds": {"weight": 5, "good": 5, "bad": 120, "unit": "seconds; benchmark setup through readiness"}
+  }
+}

@@ -1,0 +1,193 @@
+{
+  "schema_version": 1,
+  "id": "java-heap-1g",
+  "workload": {
+    "id": "java-managed-heap-1g-records-v2",
+    "deployment": {
+      "kind": "image",
+      "port": 8080,
+      "env": {
+        "DATA_BYTES": "1073741824",
+        "DATA_PATTERN": "records",
+        "DATA_SEED": "1",
+        "WORK_ITERATIONS": "2048",
+        "JAVA_TOOL_OPTIONS": "-Xms128m -Xmx1536m -XX:+UseG1GC",
+        "HOT_PERCENT": "20",
+        "HOT_PAGES_PER_REQUEST": "16",
+        "COLD_PAGES_PER_REQUEST": "32"
+      },
+      "resources": {
+        "requests": {
+          "cpu": "250m",
+          "memory": "2Gi"
+        },
+        "limits": {
+          "cpu": "1",
+          "memory": "2Gi"
+        }
+      },
+      "image_binding": true
+    },
+    "readiness": {
+      "kind": "http",
+      "path": "/health"
+    },
+    "prepare": {
+      "kind": "http",
+      "method": "POST",
+      "path": "/cold/allocate",
+      "expect": {
+        "status_codes": [
+          202
+        ]
+      },
+      "poll": false
+    },
+    "verify": {
+      "kind": "http",
+      "path": "/stats",
+      "expect": {
+        "status_codes": [
+          200
+        ],
+        "json_checks": [
+          {
+            "pointer": "/data_loaded",
+            "equals": true
+          },
+          {
+            "pointer": "/data_bytes",
+            "equals": 1073741824
+          },
+          {
+            "pointer": "/data_pattern",
+            "equals": "records"
+          },
+          {
+            "pointer": "/version",
+            "equals": "2"
+          },
+          {
+            "pointer": "/probability_algorithm",
+            "equals": "splitmix64-counter-v1"
+          },
+          {
+            "pointer": "/hot_percent",
+            "equals": 20
+          },
+          {
+            "pointer": "/hot_pages_per_request",
+            "equals": 16
+          },
+          {
+            "pointer": "/cold_pages_per_request",
+            "equals": 32
+          }
+        ]
+      }
+    },
+    "runtime_stats": {
+      "kind": "http",
+      "path": "/stats",
+      "poll": false,
+      "expect": {
+        "status_codes": [
+          200
+        ],
+        "json_checks": [
+          {
+            "pointer": "/data_loaded",
+            "equals": true
+          },
+          {
+            "pointer": "/data_bytes",
+            "equals": 1073741824
+          },
+          {
+            "pointer": "/data_pattern",
+            "equals": "records"
+          },
+          {
+            "pointer": "/version",
+            "equals": "2"
+          },
+          {
+            "pointer": "/probability_algorithm",
+            "equals": "splitmix64-counter-v1"
+          },
+          {
+            "pointer": "/hot_percent",
+            "equals": 20
+          },
+          {
+            "pointer": "/hot_pages_per_request",
+            "equals": 16
+          },
+          {
+            "pointer": "/cold_pages_per_request",
+            "equals": 32
+          }
+        ]
+      }
+    }
+  },
+  "driver": {
+    "kind": "http",
+    "concurrency": 4,
+    "timeout_seconds": 5,
+    "request": {
+      "method": "GET",
+      "path": "/work",
+      "query": {
+        "coldRate": 0.01
+      }
+    },
+    "success": {
+      "status_codes": [
+        200
+      ],
+      "json_checks": [
+        {
+          "pointer": "/ok",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "scenarios": [
+    {
+      "id": "equal-qps",
+      "kind": "fixed_qps",
+      "replicas": 4,
+      "node_count": 1,
+      "target_qps": 200,
+      "qps_scope": "per_replica"
+    }
+  ],
+  "measurement": {
+    "verify_warmup": true,
+    "sample_interval_seconds": 5,
+    "max_sample_gap_seconds": 15,
+    "prepare_timeout_seconds": 600,
+    "converge_seconds": 0,
+    "cooldown_seconds": 360,
+    "readiness_failure_grace_seconds": 60,
+    "case_order": "ascending"
+  },
+  "acceptance": {
+    "qps_min_ratio": 0.95,
+    "p99_max_ms": 100,
+    "error_rate_max": 0.001,
+    "memory_headroom_min_ratio": 0.1,
+    "qps_comparison_tolerance": 0.02,
+    "memory_comparison_tolerance": 0.02,
+    "density_memory_metric": "unavailable_memory"
+  },
+  "profiles": {
+    "qualification": {
+      "rounds": 1,
+      "warmup_seconds": 1200,
+      "duration_seconds": 180
+    }
+  }
+}

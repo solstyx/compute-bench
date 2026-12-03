@@ -1,0 +1,445 @@
+{
+  "terraform": {
+    "required_version": ">=1.5.0",
+    "required_providers": {
+      "tencentcloud": {
+        "source": "tencentcloudstack/tencentcloud",
+        "version": "=1.83.46"
+      }
+    }
+  },
+  "provider": {
+    "tencentcloud": {
+      "region": "ap-guangzhou"
+    }
+  },
+  "resource": {
+    "tencentcloud_kubernetes_cluster": {
+      "this": {
+        "cluster_name": "${local.benchmark.id}",
+        "cluster_version": "${var.cluster_version}",
+        "cluster_os": "${var.cluster_os}",
+        "network_type": "VPC-CNI",
+        "vpc_id": "${var.vpc_id}",
+        "cluster_intranet": false,
+        "cluster_internet": false,
+        "tags": "${var.existing_control_plane_tags != null ? var.existing_control_plane_tags : local.case_tags}",
+        "eni_subnet_ids": [
+          "${var.subnet_id}"
+        ],
+        "service_cidr": "${var.service_cidr}",
+        "deletion_protection": true,
+        "cluster_deploy_type": "MANAGED_CLUSTER",
+        "container_runtime": "containerd",
+        "depends_on": [
+          "tencentcloud_security_group_rule_set.bench"
+        ],
+        "lifecycle": {
+          "ignore_changes": [
+            "cluster_intranet"
+          ]
+        },
+        "dynamic": {
+          "worker_config": {
+            "for_each": "${var.create_bootstrap ? [1] : []}",
+            "content": {
+              "availability_zone": "ap-guangzhou-6",
+              "count": 1,
+              "instance_type": "S9.4XLARGE64",
+              "instance_name": "${local.benchmark.id}-driver",
+              "subnet_id": "${var.subnet_id}",
+              "security_group_ids": [
+                "${tencentcloud_security_group.bench.id}"
+              ],
+              "key_ids": [
+                "${tencentcloud_key_pair.bench.id}"
+              ],
+              "system_disk_type": "CLOUD_PREMIUM",
+              "system_disk_size": 100,
+              "img_id": "${var.bootstrap_image_id}",
+              "public_ip_assigned": true,
+              "internet_charge_type": "TRAFFIC_POSTPAID_BY_HOUR",
+              "internet_max_bandwidth_out": 20,
+              "instance_charge_type": "POSTPAID_BY_HOUR"
+            }
+          }
+        }
+      }
+    },
+    "tencentcloud_kubernetes_node_pool": {
+      "plain": {
+        "cluster_id": "${tencentcloud_kubernetes_cluster.this.id}",
+        "name": "${local.benchmark.id}-plain",
+        "vpc_id": "${var.vpc_id}",
+        "subnet_ids": [
+          "${var.subnet_id}"
+        ],
+        "min_size": "${local.groups[\"plain\"].count}",
+        "max_size": "${local.groups[\"plain\"].count}",
+        "desired_capacity": "${local.groups[\"plain\"].count}",
+        "enable_auto_scale": false,
+        "wait_node_ready": true,
+        "node_os": "${var.plain_node_os}",
+        "node_os_type": "GENERAL",
+        "deletion_protection": "${local.groups[\"plain\"].deletion_protection}",
+        "delete_keep_instance": false,
+        "labels": {
+          "compute-bench/environment": "${local.benchmark.id}",
+          "compute-bench/group": "plain",
+          "compute-bench/baseline": "ordinary"
+        },
+        "auto_scaling_config": [
+          {
+            "instance_type": "${local.groups[\"plain\"].instance_type}",
+            "instance_name": "${local.benchmark.id}-plain",
+            "instance_name_style": "UNIQUE",
+            "instance_charge_type": "POSTPAID_BY_HOUR",
+            "public_ip_assigned": false,
+            "internet_max_bandwidth_out": 0,
+            "key_ids": [
+              "${tencentcloud_key_pair.bench.id}"
+            ],
+            "orderly_security_group_ids": [
+              "${tencentcloud_security_group.bench.id}"
+            ],
+            "system_disk_type": "CLOUD_PREMIUM",
+            "system_disk_size": 50
+          }
+        ],
+        "tags": "${local.case_tags}"
+      }
+    },
+    "tencentcloud_kubernetes_native_node_pool": {
+      "compressed": {
+        "cluster_id": "${tencentcloud_kubernetes_cluster.this.id}",
+        "name": "${local.benchmark.id}-compressed",
+        "type": "Native",
+        "deletion_protection": true,
+        "unschedulable": false,
+        "labels": [
+          {
+            "name": "compute-bench/environment",
+            "value": "${local.benchmark.id}"
+          },
+          {
+            "name": "compute-bench/group",
+            "value": "compressed"
+          }
+        ],
+        "native": [
+          {
+            "scaling": [
+              {
+                "min_replicas": "${local.groups[\"compressed\"].count}",
+                "max_replicas": "${local.groups[\"compressed\"].count}",
+                "create_policy": "ZoneEquality"
+              }
+            ],
+            "subnet_ids": [
+              "${var.subnet_id}"
+            ],
+            "instance_charge_type": "POSTPAID_BY_HOUR",
+            "system_disk": [
+              {
+                "disk_type": "CLOUD_PREMIUM",
+                "disk_size": 50
+              }
+            ],
+            "instance_types": [
+              "${local.groups[\"compressed\"].instance_type}"
+            ],
+            "machine_type": "Native",
+            "key_ids": [
+              "${tencentcloud_key_pair.bench.id}"
+            ],
+            "security_group_ids": [
+              "${tencentcloud_security_group.bench.id}"
+            ],
+            "auto_repair": false,
+            "enable_autoscaling": false,
+            "replicas": "${local.groups[\"compressed\"].count}"
+          }
+        ],
+        "tags": [
+          {
+            "resource_type": "machine",
+            "tags": [
+              {
+                "key": "cb-project",
+                "value": "${local.case_tags[\"cb-project\"]}"
+              },
+              {
+                "key": "cb-retain",
+                "value": "${local.case_tags[\"cb-retain\"]}"
+              },
+              {
+                "key": "cb-batch",
+                "value": "${local.case_tags[\"cb-batch\"]}"
+              },
+              {
+                "key": "billing",
+                "value": "${local.case_tags[\"billing\"]}"
+              }
+            ]
+          }
+        ]
+      },
+      "amplified": {
+        "cluster_id": "${tencentcloud_kubernetes_cluster.this.id}",
+        "name": "${local.benchmark.id}-amplified",
+        "type": "Native",
+        "deletion_protection": true,
+        "unschedulable": false,
+        "labels": [
+          {
+            "name": "compute-bench/environment",
+            "value": "${local.benchmark.id}"
+          },
+          {
+            "name": "compute-bench/group",
+            "value": "amplified"
+          }
+        ],
+        "native": [
+          {
+            "scaling": [
+              {
+                "min_replicas": "${local.groups[\"amplified\"].count}",
+                "max_replicas": "${local.groups[\"amplified\"].count}",
+                "create_policy": "ZoneEquality"
+              }
+            ],
+            "subnet_ids": [
+              "${var.subnet_id}"
+            ],
+            "instance_charge_type": "POSTPAID_BY_HOUR",
+            "system_disk": [
+              {
+                "disk_type": "CLOUD_PREMIUM",
+                "disk_size": 50
+              }
+            ],
+            "instance_types": [
+              "${local.groups[\"amplified\"].instance_type}"
+            ],
+            "machine_type": "Native",
+            "key_ids": [
+              "${tencentcloud_key_pair.bench.id}"
+            ],
+            "security_group_ids": [
+              "${tencentcloud_security_group.bench.id}"
+            ],
+            "auto_repair": false,
+            "enable_autoscaling": false,
+            "replicas": "${local.groups[\"amplified\"].count}"
+          }
+        ],
+        "tags": [
+          {
+            "resource_type": "machine",
+            "tags": [
+              {
+                "key": "cb-project",
+                "value": "${local.case_tags[\"cb-project\"]}"
+              },
+              {
+                "key": "cb-retain",
+                "value": "${local.case_tags[\"cb-retain\"]}"
+              },
+              {
+                "key": "cb-batch",
+                "value": "${local.case_tags[\"cb-batch\"]}"
+              },
+              {
+                "key": "billing",
+                "value": "${local.case_tags[\"billing\"]}"
+              }
+            ]
+          }
+        ]
+      },
+      "native_plain": {
+        "cluster_id": "${tencentcloud_kubernetes_cluster.this.id}",
+        "name": "${local.benchmark.id}-native-plain",
+        "type": "Native",
+        "deletion_protection": true,
+        "unschedulable": false,
+        "labels": [
+          {
+            "name": "compute-bench/environment",
+            "value": "${local.benchmark.id}"
+          },
+          {
+            "name": "compute-bench/group",
+            "value": "native-plain"
+          }
+        ],
+        "native": [
+          {
+            "scaling": [
+              {
+                "min_replicas": "${local.groups[\"native-plain\"].count}",
+                "max_replicas": "${local.groups[\"native-plain\"].count}",
+                "create_policy": "ZoneEquality"
+              }
+            ],
+            "subnet_ids": [
+              "${var.subnet_id}"
+            ],
+            "instance_charge_type": "POSTPAID_BY_HOUR",
+            "system_disk": [
+              {
+                "disk_type": "CLOUD_PREMIUM",
+                "disk_size": 50
+              }
+            ],
+            "instance_types": [
+              "${local.groups[\"native-plain\"].instance_type}"
+            ],
+            "machine_type": "Native",
+            "key_ids": [
+              "${tencentcloud_key_pair.bench.id}"
+            ],
+            "security_group_ids": [
+              "${tencentcloud_security_group.bench.id}"
+            ],
+            "auto_repair": false,
+            "enable_autoscaling": false,
+            "replicas": "${local.groups[\"native-plain\"].count}"
+          }
+        ],
+        "tags": [
+          {
+            "resource_type": "machine",
+            "tags": [
+              {
+                "key": "cb-project",
+                "value": "${local.case_tags[\"cb-project\"]}"
+              },
+              {
+                "key": "cb-retain",
+                "value": "${local.case_tags[\"cb-retain\"]}"
+              },
+              {
+                "key": "cb-batch",
+                "value": "${local.case_tags[\"cb-batch\"]}"
+              },
+              {
+                "key": "billing",
+                "value": "${local.case_tags[\"billing\"]}"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "tencentcloud_kubernetes_addon": {
+      "qosagent": {
+        "cluster_id": "${tencentcloud_kubernetes_cluster.this.id}",
+        "addon_name": "qosagent",
+        "addon_version": "${var.official_qosagent_version}",
+        "raw_values": "${var.existing_qosagent_raw_values != null ? var.existing_qosagent_raw_values : jsonencode({global={cluster={highAvailability=true}}, mem={memQosEnable=true, memoryCompressionEnable=true}, cgroup={cgroupDriver=\"cgroupfs\"}})}"
+      },
+      "scheduler": {
+        "cluster_id": "${tencentcloud_kubernetes_cluster.this.id}",
+        "addon_name": "cranescheduler",
+        "raw_values": "{\"global\":{\"cluster\":{\"highAvailability\":true}}}"
+      }
+    },
+    "tencentcloud_security_group": {
+      "bench": {
+        "name": "${local.benchmark.id}-sg",
+        "description": "Isolated S9 benchmark; administration IPv4 restricted",
+        "tags": "${local.case_tags}"
+      }
+    },
+    "tencentcloud_security_group_rule_set": {
+      "bench": {
+        "security_group_id": "${tencentcloud_security_group.bench.id}",
+        "ingress": [
+          {
+            "action": "ACCEPT",
+            "cidr_block": "${var.benchmark_subnet_cidr}",
+            "protocol": "ALL",
+            "port": "ALL",
+            "description": "Existing dedicated benchmark subnet"
+          },
+          {
+            "action": "ACCEPT",
+            "cidr_block": "${var.management_ssh_cidr}",
+            "protocol": "TCP",
+            "port": "22",
+            "description": "Management SSH only"
+          }
+        ],
+        "egress": [
+          {
+            "action": "ACCEPT",
+            "cidr_block": "0.0.0.0/0",
+            "protocol": "ALL",
+            "port": "ALL",
+            "description": "Approved benchmark prerequisites and runtime traffic"
+          }
+        ]
+      }
+    },
+    "tencentcloud_key_pair": {
+      "bench": {
+        "key_name": "${replace(local.benchmark.id, \"-\", \"_\")}",
+        "public_key": "${trimspace(file(var.ssh_public_key_path))}",
+        "tags": "${local.case_tags}"
+      }
+    },
+    "tencentcloud_clb_instance": {
+      "api": {
+        "clb_name": "${local.benchmark.id}-api",
+        "network_type": "INTERNAL",
+        "vpc_id": "${var.vpc_id}",
+        "subnet_id": "${var.subnet_id}",
+        "tags": "${var.existing_control_plane_tags != null ? var.existing_control_plane_tags : local.case_tags}",
+        "lifecycle": {
+          "ignore_changes": [
+            "tags[\"qcs:tag:createdBy\"]",
+            "tags[\"tke-clusterId\"]",
+            "tags[\"tke-lifecycle-owner\"]"
+          ]
+        }
+      }
+    },
+    "tencentcloud_kubernetes_cluster_endpoint": {
+      "api": {
+        "cluster_id": "${tencentcloud_kubernetes_cluster.this.id}",
+        "cluster_intranet": true,
+        "cluster_internet": false,
+        "cluster_intranet_subnet_id": "${var.subnet_id}",
+        "existed_load_balancer_id": "${tencentcloud_clb_instance.api.id}",
+        "depends_on": [
+          "tencentcloud_kubernetes_node_pool.plain",
+          "tencentcloud_kubernetes_native_node_pool.compressed",
+          "tencentcloud_kubernetes_native_node_pool.amplified",
+          "tencentcloud_kubernetes_native_node_pool.native_plain"
+        ]
+      }
+    }
+  },
+  "output": {
+    "cluster_id": {
+      "value": "${tencentcloud_kubernetes_cluster.this.id}"
+    },
+    "kubeconfig": {
+      "value": "${tencentcloud_kubernetes_cluster_endpoint.api.kube_config_intranet}",
+      "sensitive": true
+    },
+    "endpoint_clb_id": {
+      "value": "${tencentcloud_clb_instance.api.id}"
+    },
+    "security_group_id": {
+      "value": "${tencentcloud_security_group.bench.id}"
+    }
+  },
+  "locals": {
+    "benchmark": "${jsondecode(file(\"${path.module}/../environment.json\"))}",
+    "case_tags": "${merge(var.extra_tags, {\"cb-project\" = \"compute-bench\", \"cb-retain\" = \"true\", \"cb-batch\" = var.batch_tag})}",
+    "groups": "${{for group in local.benchmark.node_groups : group.id => group}}"
+  }
+}

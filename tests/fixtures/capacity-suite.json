@@ -1,0 +1,150 @@
+{
+  "schema_version": 2,
+  "plans": {
+    "java": "../../config/plans/java-heap-1g.json",
+    "go": "../../config/plans/go-heap-1g.json"
+  },
+  "seed": 1,
+  "plan_requirements": {
+    "profiles.explore.rounds": 1,
+    "profiles.explore.duration_seconds": {
+      "max": 300
+    },
+    "profiles.formal.rounds": {
+      "min": 3
+    },
+    "profiles.formal.duration_seconds": {
+      "min": 1800
+    },
+    "profiles.long.duration_seconds": {
+      "min": 28800
+    },
+    "measurement.case_order": "ascending",
+    "measurement.cooldown_seconds": {
+      "min": 360
+    },
+    "acceptance.density_memory_metric": "unavailable_memory"
+  },
+  "stages": [
+    {
+      "name": "explore-density",
+      "profile": "explore",
+      "jobs": [
+        {
+          "phase": "explore-density",
+          "cases": [
+            "density"
+          ],
+          "values": {
+            "default": [
+              4,
+              6,
+              8
+            ],
+            "groups": {
+              "*-enhanced": [
+                4,
+                6,
+                8,
+                10,
+                12,
+                14
+              ]
+            }
+          },
+          "nodes": {
+            "pick": {
+              "java": [
+                2
+              ],
+              "go": [
+                3
+              ]
+            }
+          },
+          "split": "per_case"
+        }
+      ]
+    },
+    {
+      "name": "formal-density",
+      "profile": "formal",
+      "requires": "explore-density",
+      "jobs": [
+        {
+          "phase": "formal-density",
+          "nodes": {
+            "pick": {
+              "java": [
+                2
+              ],
+              "go": [
+                3
+              ]
+            }
+          },
+          "split": "per_case",
+          "boundary": {
+            "case": "density",
+            "from_phase": "explore-density",
+            "strategy": "lenient",
+            "required": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "explore-capacity",
+      "profile": "explore",
+      "jobs": [
+        {
+          "phase": "explore-capacity",
+          "cases": [
+            "node-capacity"
+          ],
+          "values": {
+            "default": [],
+            "groups": {
+              "*-enhanced": [
+                1,
+                2
+              ]
+            }
+          },
+          "nodes": {
+            "slice": [
+              2,
+              4
+            ]
+          },
+          "serial_across_plans": true,
+          "split": "per_case"
+        }
+      ]
+    },
+    {
+      "name": "formal-capacity",
+      "profile": "formal",
+      "requires": "explore-capacity",
+      "jobs": [
+        {
+          "phase": "formal-capacity",
+          "nodes": {
+            "slice": [
+              2,
+              4
+            ]
+          },
+          "serial_across_plans": true,
+          "split": "per_case",
+          "boundary": {
+            "case": "node-capacity",
+            "from_phase": "explore-capacity",
+            "strategy": "lenient",
+            "required": true
+          }
+        }
+      ]
+    }
+  ]
+}

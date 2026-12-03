@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "id": "go-reference",
+  "workload": {
+    "id": "go-heap-v1",
+    "deployment": {
+      "kind": "image",
+      "image": "registry.example.com/compute-bench/go:replace-with-built-image",
+      "port": 8080,
+      "env": {
+        "DATA_BYTES": "67108864",
+        "DATA_PATTERN": "template",
+        "DATA_SEED": "1",
+        "WORK_ITERATIONS": "2048",
+        "GOGC": "100",
+        "GOMEMLIMIT": "768MiB",
+        "GOMAXPROCS": "1"
+      },
+      "resources": {
+        "requests": {
+          "cpu": "250m",
+          "memory": "1Gi"
+        },
+        "limits": {
+          "cpu": "1",
+          "memory": "1Gi"
+        }
+      }
+    },
+    "readiness": {
+      "kind": "http",
+      "path": "/health"
+    },
+    "prepare": {
+      "kind": "http",
+      "method": "POST",
+      "path": "/cold/allocate",
+      "expect": {
+        "status_codes": [
+          202
+        ]
+      },
+      "poll": false
+    },
+    "verify": {
+      "kind": "http",
+      "path": "/stats",
+      "expect": {
+        "status_codes": [
+          200
+        ],
+        "json_checks": [
+          {
+            "pointer": "/data_loaded",
+            "equals": true
+          },
+          {
+            "pointer": "/data_bytes",
+            "equals": 67108864
+          },
+          {
+            "pointer": "/data_pattern",
+            "equals": "template"
+          }
+        ]
+      }
+    }
+  },
+  "driver": {
+    "kind": "http",
+    "concurrency": 8,
+    "timeout_seconds": 5,
+    "latency_split": {
+      "pointer": "/touched_cold",
+      "true_label": "cold",
+      "false_label": "non_cold"
+    },
+    "request": {
+      "method": "GET",
+      "path": "/work",
+      "query": {
+        "coldRate": 0.01
+      }
+    },
+    "success": {
+      "status_codes": [
+        200
+      ],
+      "json_checks": [
+        {
+          "pointer": "/ok",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "scenarios": [
+    {
+      "id": "equal-qps",
+      "kind": "fixed_qps",
+      "replicas": 1,
+      "target_qps": 200,
+      "qps_scope": "total"
+    },
+    {
+      "id": "density",
+      "kind": "density",
+      "replica_steps": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "target_qps": 200,
+      "qps_scope": "per_replica",
+      "memory_budget": "12Gi"
+    }
+  ],
+  "measurement": {
+    "sample_interval_seconds": 5,
+    "max_sample_gap_seconds": 15,
+    "prepare_timeout_seconds": 300,
+    "converge_seconds": 60
+  },
+  "acceptance": {
+    "qps_min_ratio": 0.95,
+    "p99_max_ms": 100,
+    "error_rate_max": 0.001,
+    "memory_headroom_min_ratio": 0.1,
+    "qps_comparison_tolerance": 0.02,
+    "memory_comparison_tolerance": 0.02
+  }
+}

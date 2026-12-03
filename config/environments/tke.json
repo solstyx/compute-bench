@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "id": "tke-comparison",
+  "platform": "tke",
+  "source": "managed",
+  "connection_ref": "CB_KUBECONFIG",
+  "node_groups": [
+    {
+      "id": "ordinary",
+      "kind": "ordinary",
+      "count": 1,
+      "instance_type": "replace-with-instance-type",
+      "selector": "compute-bench/group=ordinary",
+      "compression": false,
+      "memory_ratio": 1,
+      "cpu_ratio": 1
+    },
+    {
+      "id": "native-plain",
+      "kind": "native",
+      "count": 1,
+      "instance_type": "replace-with-instance-type",
+      "selector": "compute-bench/group=native-plain",
+      "compression": false,
+      "memory_ratio": 1,
+      "cpu_ratio": 1
+    },
+    {
+      "id": "native-compressed",
+      "kind": "native",
+      "count": 1,
+      "instance_type": "replace-with-instance-type",
+      "selector": "compute-bench/group=native-compressed",
+      "compression": true,
+      "memory_ratio": 1,
+      "cpu_ratio": 1
+    },
+    {
+      "id": "native-amplified",
+      "kind": "native",
+      "count": 1,
+      "instance_type": "replace-with-instance-type",
+      "selector": "compute-bench/group=native-amplified",
+      "compression": false,
+      "memory_ratio": 2,
+      "cpu_ratio": 1
+    },
+    {
+      "id": "native-both",
+      "kind": "native",
+      "count": 1,
+      "instance_type": "replace-with-instance-type",
+      "selector": "compute-bench/group=native-both",
+      "compression": true,
+      "memory_ratio": 2,
+      "cpu_ratio": 1
+    }
+  ],
+  "metrics_source": {
+    "kind": "node_agent",
+    "install": false,
+    "max_age_seconds": 15
+  },
+  "provisioning": {
+    "region": "replace-with-region",
+    "zone": "replace-with-zone",
+    "vpc_id": "replace-with-vpc",
+    "subnet_id": "replace-with-subnet",
+    "security_group_ids": [
+      "replace-with-sg"
+    ],
+    "key_ids": [
+      "replace-with-key"
+    ],
+    "network_type": "VPC-CNI",
+    "service_cidr": "172.24.0.0/16",
+    "cluster_version": "1.36.2",
+    "native_machine_type": "Native",
+    "worker_os": "replace-with-supported-os",
+    "bootstrap_instance_type": "replace-with-instance-type"
+  }
+}

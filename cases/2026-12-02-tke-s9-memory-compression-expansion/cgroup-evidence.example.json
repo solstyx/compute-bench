@@ -1,0 +1,14 @@
+{
+  "cluster_uid": "",
+  "nodes": [
+    {
+      "name": "",
+      "uid": "",
+      "cgroup_version": null,
+      "kubelet_cgroup_driver": "",
+      "runtime_cgroup_driver": "",
+      "evidence_source": "实际节点采集，不填写推断值",
+      "qosagent_cgroup_driver": ""
+    }
+  ]
+}

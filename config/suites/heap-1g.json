@@ -1,0 +1,110 @@
+{
+  "schema_version": 2,
+  "plans": {
+    "java": "../plans/java-heap-1g.json",
+    "go": "../plans/go-heap-1g.json"
+  },
+  "seed": 1,
+  "plan_requirements": {
+    "profiles.explore.rounds": 1,
+    "profiles.explore.duration_seconds": {
+      "max": 300
+    },
+    "profiles.formal.rounds": {
+      "min": 3
+    },
+    "profiles.formal.duration_seconds": {
+      "min": 1800
+    },
+    "profiles.long.duration_seconds": {
+      "min": 28800
+    }
+  },
+  "stages": [
+    {
+      "name": "smoke",
+      "profile": "smoke",
+      "gate": "passed",
+      "jobs": [
+        {
+          "phase": "smoke",
+          "cases": [
+            "equal-qps"
+          ],
+          "nodes": "dedicated"
+        }
+      ]
+    },
+    {
+      "name": "explore",
+      "profile": "explore",
+      "requires": "smoke",
+      "jobs": [
+        {
+          "phase": "explore-single",
+          "cases": [
+            "density"
+          ],
+          "nodes": "dedicated"
+        },
+        {
+          "phase": "explore-capacity",
+          "cases": [
+            "node-capacity"
+          ],
+          "nodes": "group",
+          "serial_across_plans": true
+        }
+      ]
+    },
+    {
+      "name": "formal",
+      "profile": "formal",
+      "requires": "explore",
+      "jobs": [
+        {
+          "phase": "formal-single",
+          "cases": [
+            "equal-qps"
+          ],
+          "nodes": "dedicated",
+          "boundary": {
+            "case": "density",
+            "from_phase": "explore-single",
+            "strategy": "strict",
+            "required": false
+          }
+        },
+        {
+          "phase": "formal-capacity",
+          "nodes": "group",
+          "serial_across_plans": true,
+          "boundary": {
+            "case": "node-capacity",
+            "from_phase": "explore-capacity",
+            "strategy": "strict",
+            "required": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "long",
+      "profile": "long",
+      "requires": "formal",
+      "prerequisite": {
+        "phase": "formal-single",
+        "case": "equal-qps"
+      },
+      "jobs": [
+        {
+          "phase": "long",
+          "cases": [
+            "equal-qps"
+          ],
+          "nodes": "dedicated"
+        }
+      ]
+    }
+  ]
+}

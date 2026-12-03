@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "compute-bench"
+version = "1.0.0"
+description = "Reproducible Kubernetes compute performance, efficiency and density benchmarks"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["ruff>=0.9"]
+
+[project.scripts]
+compute-bench = "compute_bench.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["compute_bench*"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["F", "E9"]

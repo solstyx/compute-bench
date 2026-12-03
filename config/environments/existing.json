@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "existing",
+  "platform": "kubernetes",
+  "source": "existing",
+  "connection_ref": "CB_KUBECONFIG",
+  "node_groups": [
+    {
+      "id": "baseline",
+      "kind": "ordinary",
+      "selector": "compute-bench/group=baseline"
+    }
+  ],
+  "metrics_source": {
+    "kind": "node_agent",
+    "install": false,
+    "max_age_seconds": 15
+  }
+}

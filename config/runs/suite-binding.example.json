@@ -1,0 +1,8 @@
+{
+  "environment_ref": "../../.local/inspected-environment.json",
+  "images": {
+    "java": "replace-with-java-image-digest",
+    "go": "replace-with-go-image-digest"
+  },
+  "max_workers": 1
+}

@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "id": "retain-cb-s9-v1-20261202",
+  "platform": "tke",
+  "source": "existing",
+  "connection_ref": "CB_KUBECONFIG",
+  "node_groups": [
+    {
+      "id": "plain",
+      "kind": "ordinary",
+      "count": 4,
+      "instance_type": "S9.2XLARGE16",
+      "selector": "compute-bench/environment=retain-cb-s9-v1-20261202,compute-bench/group=plain,compute-bench/baseline=ordinary",
+      "compression": false,
+      "memory_ratio": 1,
+      "cpu_ratio": 1,
+      "deletion_protection": true
+    },
+    {
+      "id": "native-plain",
+      "kind": "native",
+      "count": 4,
+      "instance_type": "S9.2XLARGE16",
+      "selector": "compute-bench/environment=retain-cb-s9-v1-20261202,compute-bench/group=native-plain",
+      "compression": false,
+      "memory_ratio": 1,
+      "cpu_ratio": 1,
+      "deletion_protection": true
+    },
+    {
+      "id": "compressed",
+      "kind": "native",
+      "count": 4,
+      "instance_type": "S9.2XLARGE16",
+      "selector": "compute-bench/environment=retain-cb-s9-v1-20261202,compute-bench/group=compressed",
+      "compression": true,
+      "memory_ratio": 1,
+      "cpu_ratio": 1,
+      "deletion_protection": true
+    },
+    {
+      "id": "amplified",
+      "kind": "native",
+      "count": 4,
+      "instance_type": "S9.2XLARGE16",
+      "selector": "compute-bench/environment=retain-cb-s9-v1-20261202,compute-bench/group=amplified",
+      "compression": true,
+      "memory_ratio": 2,
+      "cpu_ratio": 2,
+      "deletion_protection": true
+    }
+  ],
+  "metrics_source": {
+    "kind": "node_agent",
+    "install": true,
+    "max_age_seconds": 15,
+    "image": "docker.io/library/python@sha256:807598ca5fc229ee3c3df79960185d05138befcd43ebc337d0a0ac3d19612285"
+  },
+  "configure_timeout_seconds": 600,
+  "network_path": "dedicated-bootstrap-to-vpc-cni-pod-ip"
+}

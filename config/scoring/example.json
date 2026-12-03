@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "policy": "worker-selection.json",
+  "currency": "CNY",
+  "candidates": [
+    {
+      "id": "worker-a",
+      "environment": "kind-check",
+      "group": "worker-a",
+      "formal_bundle": "../../runs/kind-go-check",
+      "cost_per_node_hour": null,
+      "price_basis": null
+    },
+    {
+      "id": "worker-b",
+      "environment": "kind-check",
+      "group": "worker-b",
+      "formal_bundle": "../../runs/kind-go-check",
+      "cost_per_node_hour": null,
+      "price_basis": null
+    }
+  ]
+}

@@ -1,0 +1,140 @@
+{
+  "terraform": {
+    "required_version": ">=1.5.0",
+    "required_providers": {
+      "tencentcloud": {
+        "source": "tencentcloudstack/tencentcloud",
+        "version": "=1.83.46"
+      }
+    }
+  },
+  "provider": {
+    "tencentcloud": {
+      "region": "ap-guangzhou"
+    }
+  },
+  "variable": {
+    "cluster_id": {
+      "type": "string"
+    },
+    "vpc_id": {
+      "type": "string"
+    },
+    "subnet_id": {
+      "type": "string"
+    },
+    "key_id": {
+      "type": "string"
+    },
+    "security_group_id": {
+      "type": "string"
+    },
+    "extra_tags": {
+      "type": "map(string)"
+    }
+  },
+  "locals": {
+    "benchmark": {
+      "schema_version": 1,
+      "id": "retain-cb-s9-20261202",
+      "platform": "tke",
+      "source": "existing",
+      "connection_ref": "CB_KUBECONFIG",
+      "node_groups": [
+        {
+          "id": "plain",
+          "kind": "ordinary",
+          "count": 4,
+          "instance_type": "S9.2XLARGE16",
+          "selector": "compute-bench/environment=retain-cb-s9-20261202,compute-bench/group=plain,compute-bench/baseline=ordinary",
+          "compression": false,
+          "memory_ratio": 1,
+          "cpu_ratio": 1,
+          "deletion_protection": true
+        },
+        {
+          "id": "compressed",
+          "kind": "native",
+          "count": 4,
+          "instance_type": "S9.2XLARGE16",
+          "selector": "compute-bench/environment=retain-cb-s9-20261202,compute-bench/group=compressed",
+          "compression": true,
+          "memory_ratio": 1,
+          "cpu_ratio": 1,
+          "deletion_protection": true
+        },
+        {
+          "id": "amplified",
+          "kind": "native",
+          "count": 4,
+          "instance_type": "S9.2XLARGE16",
+          "selector": "compute-bench/environment=retain-cb-s9-20261202,compute-bench/group=amplified",
+          "compression": true,
+          "memory_ratio": 2,
+          "cpu_ratio": 2,
+          "deletion_protection": true
+        }
+      ],
+      "metrics_source": {
+        "kind": "node_agent",
+        "install": true,
+        "max_age_seconds": 15,
+        "image": "docker.io/library/python@sha256:807598ca5fc229ee3c3df79960185d05138befcd43ebc337d0a0ac3d19612285"
+      },
+      "configure_timeout_seconds": 600,
+      "network_path": "dedicated-bootstrap-to-vpc-cni-pod-ip"
+    },
+    "groups": "${{for group in local.benchmark.node_groups : group.id => group}}",
+    "case_tags": "${merge(var.extra_tags, {\"cb-project\" = \"compute-bench\", \"cb-retain\" = \"true\", \"cb-batch\" = \"s9-20261202\"})}"
+  },
+  "resource": {
+    "tencentcloud_kubernetes_node_pool": {
+      "plain": {
+        "cluster_id": "${var.cluster_id}",
+        "name": "retain-cb-s9-plain-cvm",
+        "vpc_id": "${var.vpc_id}",
+        "subnet_ids": [
+          "${var.subnet_id}"
+        ],
+        "min_size": "${local.groups[\"plain\"].count}",
+        "max_size": "${local.groups[\"plain\"].count}",
+        "desired_capacity": "${local.groups[\"plain\"].count}",
+        "enable_auto_scale": false,
+        "wait_node_ready": true,
+        "node_os": "tlinux4_x86_64_public",
+        "node_os_type": "GENERAL",
+        "deletion_protection": "${local.groups[\"plain\"].deletion_protection}",
+        "delete_keep_instance": false,
+        "labels": {
+          "compute-bench/environment": "${local.benchmark.id}",
+          "compute-bench/group": "plain",
+          "compute-bench/baseline": "ordinary"
+        },
+        "auto_scaling_config": [
+          {
+            "instance_type": "${local.groups[\"plain\"].instance_type}",
+            "instance_name": "retain-cb-s9-plain-cvm",
+            "instance_name_style": "UNIQUE",
+            "instance_charge_type": "POSTPAID_BY_HOUR",
+            "public_ip_assigned": false,
+            "internet_max_bandwidth_out": 0,
+            "key_ids": [
+              "${var.key_id}"
+            ],
+            "orderly_security_group_ids": [
+              "${var.security_group_id}"
+            ],
+            "system_disk_type": "CLOUD_PREMIUM",
+            "system_disk_size": 50
+          }
+        ],
+        "tags": "${local.case_tags}"
+      }
+    }
+  },
+  "output": {
+    "ordinary_pool_id": {
+      "value": "${tencentcloud_kubernetes_node_pool.plain.id}"
+    }
+  }
+}
