@@ -7,6 +7,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
+from compute_bench.environments import KubernetesEnvironment
 from compute_bench.common import BenchError, check_bundle, digest, load, seal, write
 from compute_bench.plans import cases
 from compute_bench.scoring import (
@@ -316,6 +317,7 @@ class ScoringTests(unittest.TestCase):
                 {
                     "cluster_uid": "cluster",
                     "platform": "kubernetes",
+                    "usage": deepcopy(KubernetesEnvironment.USAGE),
                     "nodes": [{"name": "worker", "uid": "worker-uid"}],
                 },
             )

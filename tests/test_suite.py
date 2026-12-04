@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from compute_bench.environments import KubernetesEnvironment
 from compute_bench.__main__ import main
 from compute_bench.boundaries import select as select_boundary
 from compute_bench.common import BenchError, check_bundle, digest, load, seal, write
@@ -182,7 +183,7 @@ class BoundaryTests(unittest.TestCase):
                     "nodes": [node],
                     "node_groups": [{"id": "g"}],
                     "workload_labels": {},
-                    "usage": {"policy_block_markers": list(MARKERS)},
+                    "usage": {**deepcopy(KubernetesEnvironment.USAGE), "policy_block_markers": list(MARKERS)},
                 }
                 ticks = iter(range(100))
                 with (
@@ -215,7 +216,7 @@ class BoundaryTests(unittest.TestCase):
                 root = Path(temp)
                 write(root / "plan.json", plan())
                 freeze(root / "plan.json", root / "frozen.json")
-                write(root / "env.json", {"cluster_uid": "c", "nodes": [{"uid": "n"}], "node_groups": [{"id": "g"}]})
+                write(root / "env.json", {"cluster_uid": "c", "nodes": [{"uid": "n"}], "node_groups": [{"id": "g"}], "usage": deepcopy(KubernetesEnvironment.USAGE)})
                 write(
                     root / "run.json",
                     {
@@ -281,6 +282,7 @@ class SuiteHarness(unittest.TestCase):
         env = {
             "id": "fixture",
             "platform": "kubernetes",
+            "usage": deepcopy(KubernetesEnvironment.USAGE),
             "context": "fixture",
             "cluster_uid": "c",
             "workload_labels": {"compute-bench/environment": "fixture"},

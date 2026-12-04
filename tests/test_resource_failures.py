@@ -1,5 +1,6 @@
 """Strict resource failure evidence and unchanged fixed-arrival diagnostics."""
 from copy import deepcopy
+from queue import Queue
 import tempfile
 import threading
 import time
@@ -91,6 +92,30 @@ class ResourceFailureTests(unittest.TestCase):
         self.assertEqual(sum(diag["reasons"].values()), counts["dropped"])
         self.assertLessEqual(len(diag["events"]), 64)
         self.assertTrue(set(diag["reasons"]) <= {"queue_full", "window_closed_before_start"})
+
+    def test_arrival_guard_preserves_count_and_moves_last_arrival_before_cutoff(self):
+        driver = {
+            "kind": "http",
+            "concurrency": 1,
+            "arrival_guard_seconds": 0.1,
+            "request": {"method": "GET", "path": "/"},
+            "success": {"status_codes": [200]},
+        }
+        targets = [{"id": "test", "url": "http://unused.invalid", "pod_uid": "uid"}]
+        pending = Queue(maxsize=8)
+        with (
+            patch("compute_bench.drivers.queue.Queue", return_value=pending),
+            patch.object(pending, "put_nowait", wraps=pending.put_nowait) as submit,
+            patch("compute_bench.drivers.http_request", return_value=(200, b"{}", None)),
+        ):
+            result = http_load(targets, driver, qps=20, scope="total", duration=0.25)
+        arrivals = [call.args[0][0] for call in submit.call_args_list]
+        self.assertEqual(len(arrivals), 5)
+        self.assertAlmostEqual(arrivals[-1] - arrivals[0], 0.12)
+        self.assertEqual(result["window"]["duration_seconds"], 0.25)
+        self.assertEqual(result["window"]["arrival_guard_seconds"], 0.1)
+        self.assertEqual(result["targets"][0]["counters"].get("dropped", 0), 0)
+        validate_result(result, targets, qps=20, scope="total", duration=0.25, driver=driver)
 
 
 if __name__ == "__main__":

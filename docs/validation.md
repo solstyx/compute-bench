@@ -42,4 +42,4 @@ Kind 节点共享宿主机的物理资源，本记录用于验证 Kubernetes 对
 - 平台语义下沉到适配器的 `usage` 块：虚拟资源、Pod 特性注解、单因素效果规则、调度保护消息；执行与分析层不再按平台名分支。特性对比统一使用 `feature_effect`。
 - 新增场景、驱动、钩子、部署方式、指标源注册表；执行器拆为 `Trial` 分阶段流水线；结果分析拆为 assessment / comparisons / results / reporting。
 - 验证：`make check` 全部通过（含真实 Java / Go 构建与本地 HTTP 集成），`make lint` 通过；未访问云资源。
-- 旧版（v1）套件引擎退役：线上无在跑批次；`scripts/run-suite-all.py` 由 `suite run --all` 取代，v1 工作区被显式拒绝。已封存证据中缺少 `usage` 块的环境描述按平台适配器默认值回填，复算口径不变。
+- 旧版（v1）套件引擎退役：线上无在跑批次；`scripts/run-suite-all.py` 由 `suite run --all` 取代，v1 工作区被显式拒绝。历史证据复算须绑定对应封存源码；当前入口对缺少完整 `usage` 块的环境明确拒绝，不回填当前平台默认值。

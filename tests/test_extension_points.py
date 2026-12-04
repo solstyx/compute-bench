@@ -85,7 +85,7 @@ class ExtensionTests(unittest.TestCase):
         with self.assertRaises(BenchError):
             validate(plan)
 
-    def test_usage_face_is_adapter_declared_and_legacy_descriptions_fall_back(self):
+    def test_usage_face_uses_sealed_rules_and_rejects_legacy_defaults(self):
         class OtherCloud(KubernetesEnvironment):
             USAGE = {**KubernetesEnvironment.USAGE, "virtual_resources": ["vendor.io/burst-cpu"]}
 
@@ -93,8 +93,14 @@ class ExtensionTests(unittest.TestCase):
             def validate_spec(cls, spec):
                 pass
 
-        self.assertEqual(usage_face({"platform": "kubernetes"})["virtual_resources"], [])
-        self.assertIn("gocrane.io/memory", usage_face({"platform": "tke"})["virtual_resources"])
+        for platform in ("kubernetes", "tke"):
+            with self.assertRaisesRegex(BenchError, "missing frozen environment usage"):
+                usage_face({"platform": platform})
+        with self.assertRaisesRegex(BenchError, "incomplete frozen environment usage"):
+            usage_face({"usage": {"virtual_resources": []}})
+        frozen = deepcopy(OtherCloud.USAGE)
+        with patch.object(OtherCloud, "USAGE", {}):
+            self.assertEqual(usage_face({"usage": frozen}), frozen)
         self.assertEqual(usage_face({"usage": OtherCloud.USAGE})["virtual_resources"], ["vendor.io/burst-cpu"])
         spec = load(ROOT / "config/environments/existing.json")
         spec["node_groups"][0]["compression"] = True

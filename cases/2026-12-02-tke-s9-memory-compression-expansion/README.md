@@ -1,16 +1,33 @@
-# S9 内存压缩测试案例
+# S9 Java 内存压缩与节点放大案例
 
-[查看测试计划与验收标准](./TEST-PLAN.md)
+**仅测Java。** 固定使用选定的Java workload：每Pod 1 GiB cache-records，热10%／冷90%，coldRate=0，每Pod 200 QPS，预热40分钟、计量3分钟。
 
-在热数据占 20%、冷数据占 80% 的相同负载下，分别验证 Java 和 Go 的内存压缩净收益。另在压缩开启时，对比 CPU 和内存均为 1× 与均为 2× 的单节点承载能力，从 4 个 Pod 起，每档增加 1 个，最多 13 个。
+当前默认推进余下Java 1×／2×单节点密度，4至13Pod逐档增加。density-only须显式传入经本次复核批准的私有压缩参考，不重复对应压缩对照；同批完整测试显式选full，重新做关闭／开启对照后再进入密度。full不包含环境建设或制品重建。
 
-| 用途 | 仓库文件 |
+| 用途 | 唯一入口 |
 | --- | --- |
-| 等负载压缩对照 | [Java 负载配置](./plans/java.json) · [Go 负载配置](./plans/go.json) · [压缩对照执行与复核脚本](./qualification.py) |
-| 单节点容量对照 | [密度阶梯配置](./plans/density.json) · [逐档执行与容量重算脚本](./density.py) |
-| 环境与组件 | [节点组定义](./environment.json) · [运行环境要求](./environment-contract.json) · [官方组件版本与镜像摘要](./release.json) |
-| 基础设施配置 | [Terraform 主配置](./infra/main.tf.json) · [变量定义](./infra/variables.tf) · [变量填写样例](./infra/private.tfvars.example.json) |
+| 计划、门禁、恢复和报告 | [TEST-PLAN.md](TEST-PLAN.md) |
+| 输入准备、单档执行、复核和配对 | [case.py](case.py) |
+| 业务参数、采样与单节点阶梯 | [plans/java.json](plans/java.json) |
+| 实际源码与构建 | [ComputeWorkload.java](workload/ComputeWorkload.java) · [Dockerfile](workload/Dockerfile) |
+| Java制品指纹 | [workload-lock.json](workload-lock.json) |
+| 压缩前置参考 | prepare时显式传入私有配置；只封存到本批，不作为仓库文件 |
+| 既有环境与组件要求 | [environment.json](environment.json) · [environment-contract.json](environment-contract.json) |
+| 官方发行基线 | [release.json](release.json) |
+| IaC | [infra/main.tf.json](infra/main.tf.json) · [变量](infra/variables.tf) |
 
-复用现有 16 台 S9 被测节点和 1 台独立发压机。执行前按测试计划冻结业务镜像和实际影响范围，经确认并通过准入检查后再运行。
+复用16台S9和1台发压机，业务只用三台Java专用节点。沿用已验证的名单撤销修复版qos-agent，不标成纯官方发行版；结束恢复官方组件。
 
-**仅限本地：** `.environment/ownership.json` 是操作者的私有环境索引，不随仓库分发。实际 Terraform state、私有变量、密钥和连接信息也不入库。接管现有环境须使用原有 state，不要从空 state 重建。
+Java源码及固定制品摘要是本案例测试输入，不代表已完成正式验收。Dockerfile提供构建方式，但重建不保证产出相同digest；续测使用经校验OCI归档中的原镜像。探索阶段记录只保留在私有批次中，不纳入仓库或充当正式验收结论。
+
+执行只消费prepare封存的配置与源码身份；历史批次只用自己的封存版本复算。旧批缺少新版输入结构时明确拒绝，不补用当前配置。
+
+审批、证据记录、归档与资源保护要求见[仓库规范](../../AGENTS.md)。
+
+## 密度能力归属与抽回位置
+
+密度引擎是[框架能力](../../compute_bench/ladder.py)，不是本案例专属。通用迁移对照见[架构标注](../../docs/architecture.md#抽回框架的位置)。
+
+- 框架：单档绑定与通用证据校验、连续阶梯推进、有效边界停止、双臂顺序和容量增益上下限。
+- 本案例：[density.py](density.py)只选择Java／1×／2×、固定阶梯和预算，校验S9/CXM平台证据并接入压缩前置门禁；不包含通用容量算法。
+- 源码标注：框架的FRAMEWORK LIFT是抽回位置；案例的FRAMEWORK DELEGATION是委托点；CASE ONLY是实验保留职责。

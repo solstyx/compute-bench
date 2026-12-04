@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "image": "retain-bench.local/java@sha256:86f4227b616087f087e92c2a46bce12f973178f9920d66ca01e5cf29d8ef1ab2",
+  "platform": "linux/amd64",
+  "source": "workload/ComputeWorkload.java",
+  "source_sha256": "sha256:57b668bf6569e6526ef4cb1b7244138cdc6c48460d749bb218ab269cc394ed9c",
+  "class_sha256": "sha256:3c2a248b87a1d611e143dd7495b6297f157f476e13253bdb6dc6818c31dadd4b"
+}

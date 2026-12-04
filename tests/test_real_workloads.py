@@ -14,6 +14,7 @@ from unittest.mock import patch
 from urllib.request import urlopen
 import zlib
 
+from compute_bench.environments import KubernetesEnvironment
 from compute_bench.common import BenchError, check_bundle, digest, load, seal, write
 from compute_bench.drivers import http_load, validate_result, run_driver
 from tests.fakes import FakeCluster
@@ -243,6 +244,7 @@ class RealWorkloadTests(unittest.TestCase):
         environment = {
             "id": "local-fixture",
             "platform": "kubernetes",
+            "usage": deepcopy(KubernetesEnvironment.USAGE),
             "cluster_uid": "cluster-uid",
             "context": "fixture",
             "nodes": [node],

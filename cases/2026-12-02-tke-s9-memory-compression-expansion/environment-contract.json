@@ -1,13 +1,23 @@
 {
   "schema_version": 1,
-  "mode": "formal_supported_cgroup_v1",
+  "mode": "approved_custom_repair_cgroup_v1",
   "kubernetes_minor": "1.34",
   "os_image": "TencentOS Server 3.1",
   "cgroup_version": 1,
   "cgroup_driver": "cgroupfs",
   "native_mode": "CXM",
-  "official_components_required": true,
+  "official_components_required": false,
   "runtime_compression_required": true,
   "performance_metrics": "generic_only",
-  "kernel_prefix": "5.4."
+  "kernel_prefix": "5.4.",
+  "support_level": "custom-repair-not-official",
+  "component_overrides": {
+    "qos-agent": "sha256:029472c950e1c632bd2f24c807c5ef7d1e9811bb22246ca897f289fadcaf36c0"
+  },
+  "instance_type": "S9.2XLARGE16",
+  "test_nodes": {
+    "java-native-plain": "10.218.0.127",
+    "java-compressed": "10.218.0.107",
+    "java-amplified": "10.218.0.138"
+  }
 }

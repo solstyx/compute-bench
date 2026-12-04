@@ -1,21 +1,19 @@
-"""Run one approved S9 item or replay its sealed evidence. Run with the repo on PYTHONPATH."""
+"""Internal Java compression execution and evidence checks; use case.py as the CLI."""
 
-import argparse
-import json
+from copy import deepcopy
 from pathlib import Path
-import sys
 
 from compute_bench.common import digest, file_hash, load, relative_difference, require
 from compute_bench.comparisons import comparison_controls
 from compute_bench.execution import run
-from compute_bench.plans import read_frozen, read_plan
+from compute_bench.plans import read_frozen
 from compute_bench.results import evaluate
 
 
 CASE = Path(__file__).resolve().parent
-ORDER = ("java-native-plain", "java-compressed", "go-native-plain", "go-compressed")
-NODES = dict(zip(ORDER, ("10.218.0.127", "10.218.0.107", "10.218.0.139", "10.218.0.56")))
-NODES.update({"java-amplified": "10.218.0.138", "go-amplified": "10.218.0.14"})
+ORDER = ("java-native-plain", "java-compressed")
+from case_inputs import PLAN_ID, bound_plan, read_inputs, selection
+from sealed_reference import replay_reference
 
 
 def reviewed_evidence(directory, record):
@@ -31,44 +29,40 @@ def reviewed_evidence(directory, record):
 
 
 def expected_plan(attempt, item, admission):
-    language = item.split("-", 1)[0]
-    plan = read_plan(CASE / "plans" / f"{language}.json")
-    deployment = plan["workload"]["deployment"]
-    deployment.pop("image_binding")
-    deployment["image"] = admission["images"][language]
-    path = attempt / "frozen" / f"{language}.json"
-    require(read_frozen(path)["plan"] == plan, "frozen plan differs from reviewed template or bound image")
+    require(item.split("-", 1)[0] == "java", "this case accepts only Java")
+    inputs = read_inputs(attempt)
+    plan = bound_plan(inputs, "equal-qps")
+    require(admission["images"] == {"java": inputs["workload_lock"]["image"]}, "image differs from frozen workload")
+    path = attempt / "frozen/java.json"
+    require(read_frozen(path)["plan"] == plan, "frozen plan differs from sealed case inputs")
     return path, plan
 
 
-def check_environment(environment, item, admission):
+def check_environment(environment, item, admission, inputs):
+    contract = inputs["environment_contract"]
     group = item.split("-", 1)[1]
-    require(
-        environment["cluster_uid"] == admission["cluster_uid"] and bool(environment["cluster_uid"]),
-        "cluster differs from reviewed admission",
-    )
+    require(environment["cluster_uid"] == admission["cluster_uid"] and bool(environment["cluster_uid"]), "cluster differs from reviewed admission")
     groups, nodes = environment["node_groups"], environment["nodes"]
     require(len(groups) == len(nodes) == 1, "one group and one node required per item")
     meta, node = groups[0], nodes[0]
     ratio = 2 if group == "amplified" else 1
-    require(
-        meta["id"] == node["group"] == group
-        and meta["kind"] == "native"
-        and meta["instance_type"] == "S9.2XLARGE16"
-        and meta["cpu_ratio"] == meta["memory_ratio"] == ratio
-        and meta["compression"] is (group != "native-plain"),
-        "incorrect CXM comparison group",
-    )
-    require(
-        node["name"] == NODES[item] and node["uid"] == admission["node_uids"][node["name"]] and bool(node["uid"]),
-        "incorrect dedicated node",
-    )
+    require(meta["id"] == node["group"] == group and meta["kind"] == "native"
+            and meta["instance_type"] == contract["instance_type"]
+            and meta["cpu_ratio"] == meta["memory_ratio"] == ratio
+            and meta["compression"] is (group != "native-plain"), "incorrect CXM comparison group")
+    expected_node = contract["test_nodes"][item]
+    require(node["name"] == expected_node and node["uid"] == admission["node_uids"][expected_node]
+            and bool(node["uid"]), "incorrect dedicated node")
+    check_node_info(node["node_info"], contract)
+    # No adapter defaults are accepted when reading a sealed environment.
+    from compute_bench.environments import usage_face
+    usage_face(environment)
 
 
 def assessed(attempt, item, admission):
     bundle = attempt / "bundles" / item
     verdict = evaluate(bundle)
-    _, plan = expected_plan(attempt, item, admission)
+    plan = expected_plan(attempt, item, admission)[1]
     require(verdict["plan_sha256"] == digest(plan) and len(verdict["trials"]) == 1, "unexpected sealed trial")
     row = verdict["trials"][0]
     require(verdict["status"] == "passed", f"{item}: {row['status']}: {row['reasons']}")
@@ -79,10 +73,10 @@ def assessed(attempt, item, admission):
         "unexpected case, round or profile",
     )
     trial = bundle / load(bundle / "execution.json")["trials"][0]["path"]
-    check_environment(load(trial / "environment.json"), item, admission)
+    check_environment(load(trial / "environment.json"), item, admission, read_inputs(attempt))
     targets = load(trial / "targets.json")
     require(
-        row["group"] == item.split("-", 1)[1] and {t["node"] for t in targets} == {NODES[item]},
+        row["group"] == item.split("-", 1)[1] and {t["node"] for t in targets} == {read_inputs(attempt)["environment_contract"]["test_nodes"][item]},
         "observed workload placement differs from binding",
     )
     return row, targets
@@ -102,6 +96,7 @@ def accepted(attempt, item, admission):
 
 
 def compare(attempt, language, admission):
+    require(language == "java", "this case accepts only Java")
     plain, compressed = (
         accepted(attempt, f"{language}-{group}", admission) for group in ("native-plain", "compressed")
     )
@@ -111,12 +106,12 @@ def compare(attempt, language, admission):
         f"incomparable node or runtime: {controls}",
     )
     require(
-        plain["node_type"].get("instance_type") == compressed["node_type"].get("instance_type") == "S9.2XLARGE16"
+        plain["node_type"].get("instance_type") == compressed["node_type"].get("instance_type") == read_inputs(attempt)["environment_contract"]["instance_type"]
         and plain["observed_program_sha256"]
         and plain["observed_program_sha256"] == compressed["observed_program_sha256"],
         "observed node type or workload differs",
     )
-    _, plan = expected_plan(attempt, f"{language}-compressed", admission)
+    plan = expected_plan(attempt, f"{language}-compressed", admission)[1]
     qps_gap = relative_difference(plain["success_qps"], compressed["success_qps"])
     require(qps_gap <= plan["acceptance"]["qps_comparison_tolerance"], f"successful QPS mismatch: {qps_gap:.4%}")
     metrics = {}
@@ -140,8 +135,8 @@ def compare(attempt, language, admission):
 
 
 def run_one(attempt, item, admission):
-    if item.startswith("go-"):
-        compare(attempt, "java", admission)
+    require(item in ORDER, "unknown Java compression item")
+    require(admission.get("execution_scope", "full") == "full", "compression runs are outside density-only scope")
     if item.endswith("-compressed"):
         accepted(attempt, item.replace("-compressed", "-native-plain"), admission)
     plan_path, _ = expected_plan(attempt, item, admission)
@@ -156,47 +151,103 @@ def run_one(attempt, item, admission):
         and spec["stop_on_incomplete"] is True,
         "incorrect run binding",
     )
-    check_environment(load(env_path), item, admission)
+    check_environment(load(env_path), item, admission, read_inputs(attempt))
     run(spec_path)
     row, _ = assessed(attempt, item, admission)
     return {"item": item, "benchmark": row["status"], "platform_review": "pending"}
 
 
+def compression_gate(attempt, admission):
+    """Gate density with a same-batch pair or pinned, independently replayed prior evidence."""
+    inputs = read_inputs(attempt)
+    scope = inputs["execution_scope"]
+    require(admission["execution_scope"] == scope, "execution scope changed")
+    if scope == "full":
+        require(not admission.get("compression_reference"), "full same-batch test cannot borrow a prior pair")
+        pair = compare(attempt, "java", admission)
+        require(pair["pod_target_met"], "Java compression gate below 30%; retain the observed result")
+        return pair
+    record = admission["compression_reference"]
+    reviewed_evidence(attempt, record)
+    reference = inputs["compression_reference"]
+    source = (CASE / record["attempt_ref"]).resolve()
+    require(source.parent == CASE / ".artifacts/attempts" and source != attempt
+            and source.name == reference["attempt"], "invalid reference attempt")
+    root = (source / record["bundle_root_ref"]).resolve()
+    require(root == (source / reference["bundle_root_ref"]).resolve() and root.is_relative_to(source) and root.is_dir(),
+            "reference bundles differ from the pinned historical run root")
+    archive_hash = file_hash(source / "artifacts/cloud-evidence.tar.gz")
+    require(archive_hash == reference["archive_sha256"] == record["archive_sha256"], "reference archive changed")
+    prior_admission = load(root / "admission.json")
+    reviewed_evidence(root, prior_admission)
+    require(all(prior_admission[k] == admission[k] for k in ("cluster_uid", "images", "component_digests", "support_level")),
+            "reference platform or workload changed; require same-batch full testing")
+    for item in ORDER:
+        node = inputs["environment_contract"]["test_nodes"][item]
+        require(prior_admission["node_uids"][node] == admission["node_uids"][node], "reference node identity changed")
+    prior_frozen = load(root / "frozen/java.json")
+    require(prior_frozen["sha256"] == digest(prior_frozen["plan"]), "reference frozen plan changed")
+    previous, current = deepcopy(prior_frozen["plan"]), bound_plan(inputs, "equal-qps")
+    old_guard = previous["driver"].pop("arrival_guard_seconds", 0)
+    new_guard = current["driver"].pop("arrival_guard_seconds", 0)
+    declared = reference.get("arrival_guard_change")
+    require(previous == current and (old_guard == new_guard or
+            declared == {"from": old_guard, "to": new_guard}), "reference workload or undeclared measurement change")
+    # Never evaluate legacy bundles with current templates, adapters or assessment code.
+    pair = replay_reference(source, reference)
+    require(pair["language"] == "java", "unexpected reference workload")
+    return {**pair, "source_attempt": source.name, "source_archive_sha256": archive_hash,
+            "reused_for": "density_admission_only", "arrival_guard_seconds": {"reference": old_guard, "current": new_guard}}
+
+
+def check_node_info(info, contract):
+    version = info["kubeletVersion"].lstrip("v")
+    require(version.startswith(contract["kubernetes_minor"] + "."), "Kubernetes minor differs from contract")
+    require(info["osImage"].startswith(contract["os_image"]), "OS image differs from contract")
+    require(info["kernelVersion"].startswith(contract["kernel_prefix"]), "kernel differs from contract")
+
+
+def check_contract(attempt, admission, inputs):
+    contract, release = inputs["environment_contract"], inputs["release"]
+    require(contract["schema_version"] == 1 and contract["mode"] == "approved_custom_repair_cgroup_v1"
+            and contract["official_components_required"] is False
+            and contract["performance_metrics"] == "generic_only", "unsupported frozen environment contract")
+    components = {k: v["manifest"] for k, v in release["components"].items()}
+    require(set(contract["component_overrides"]) <= components.keys(), "unknown component override")
+    components.update(contract["component_overrides"])
+    require(admission["component_digests"] == components and admission["addon_version"] == release["addon_version"]
+            and admission["support_level"] == contract["support_level"], "components differ from frozen environment contract")
+    evidence = admission["contract_evidence"]
+    reviewed_evidence(attempt, evidence)
+    observed = load(attempt / evidence["evidence"])
+    nodes = set(contract["test_nodes"].values())
+    require(set(observed["nodes"]) == set(admission["node_uids"]) == nodes, "contract evidence needs all three dedicated nodes")
+    for name, raw in observed["nodes"].items():
+        reviewed_evidence(attempt, raw)
+        facts = load(attempt / raw["evidence"])
+        node = facts["node"]
+        require(node["metadata"]["name"] == name and node["metadata"]["uid"] == admission["node_uids"][name], "contract evidence node identity mismatch")
+        info = node["status"]["nodeInfo"]
+        check_node_info(info, contract)
+        require(info["operatingSystem"] + "/" + info["architecture"] == inputs["workload_lock"]["platform"],
+                "node platform differs from frozen workload artifact")
+        pod = facts["component_pod"]
+        require(pod["metadata"]["uid"] and pod["spec"]["nodeName"] == name, "component evidence node identity mismatch")
+        observed_components = {s["name"]: s for s in pod["status"]["containerStatuses"]}
+        require(components.keys() <= observed_components.keys() and all(
+            observed_components[k]["ready"] is True and observed_components[k]["imageID"].endswith(v)
+            for k, v in components.items()), "observed component containers differ from frozen contract")
+        require(all(facts[k] == contract[k] for k in ("cgroup_version", "cgroup_driver", "native_mode")), "observed runtime differs from contract")
+        require(not contract["runtime_compression_required"] or facts["runtime_compression"] is True, "runtime compression capability unverified")
+
+
 def read_admission(attempt):
-    require(attempt.parent == CASE / ".artifacts" / "attempts", "expected a case attempt directory")
+    require(attempt.parent == CASE / ".artifacts/attempts", "expected a case attempt directory")
+    inputs = read_inputs(attempt)
     admission = load(attempt / "admission.json")
     reviewed_evidence(attempt, admission)
-    release = load(CASE / "release.json")
-    require(
-        admission["addon_version"] == release["addon_version"]
-        and admission["component_digests"] == {k: v["manifest"] for k, v in release["components"].items()},
-        "observed components differ from reviewed release",
-    )
+    require(admission.get("plan_id") == PLAN_ID and admission["execution_scope"] == inputs["execution_scope"]
+            and admission["inputs_sha256"] == selection(inputs)["inputs_sha256"], "admission differs from sealed case inputs")
+    require(admission["images"] == {"java": inputs["workload_lock"]["image"]}, "image differs from frozen workload lock")
+    check_contract(attempt, admission, inputs)
     return admission
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("run-one", "verify-item", "compare"))
-    parser.add_argument("attempt", type=Path)
-    parser.add_argument("selection")
-    args = parser.parse_args()
-    attempt = args.attempt.resolve()
-    admission = read_admission(attempt)
-    if args.action == "compare":
-        require(args.selection in ("java", "go"), "select java or go")
-        result = compare(attempt, args.selection, admission)
-    else:
-        require(args.selection in ORDER, "unknown qualification item")
-        if args.action == "run-one":
-            result = run_one(attempt, args.selection, admission)
-        else:
-            result = accepted(attempt, args.selection, admission)
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-
-
-if __name__ == "__main__":
-    try:
-        main()
-    except (ValueError, KeyError, TypeError, OSError) as error:
-        sys.exit(f"qualification: {error}")

@@ -108,8 +108,12 @@ def http_load(targets, driver, *, qps, scope, duration, warmup=0, start_at=None)
     per_target_qps = qps if scope == "per_replica" else qps / len(targets)
     concurrency = driver.get("concurrency", 8)
     timeout = driver.get("timeout_seconds", 10)
+    arrival_guard = driver.get("arrival_guard_seconds", 0)
     require(type(concurrency) is int and concurrency > 0 and positive(timeout), "invalid HTTP concurrency/timeout")
     require(type(driver.get("queue_size", 1)) is int and driver.get("queue_size", 1) > 0, "invalid HTTP queue size")
+    require(finite(arrival_guard) and 0 <= arrival_guard < duration, "HTTP arrival guard must fit inside the window")
+    # Keep the full offered count and reserve time for dispatcher wake-up before the cutoff.
+    dispatch_fraction = (duration - arrival_guard) / duration
     split = driver.get("latency_split")
     if "latency_split" in driver:
         _validate_split(split)
@@ -195,7 +199,7 @@ def http_load(targets, driver, *, qps, scope, duration, warmup=0, start_at=None)
             thread.start()
         scheduled_count = int(math.ceil(duration * per_target_qps))
         for index in range(scheduled_count):
-            scheduled = mono_start + index / per_target_qps
+            scheduled = mono_start + (index / per_target_qps) * dispatch_fraction
             delay = scheduled - time.monotonic()
             if delay > 0:
                 time.sleep(delay)
@@ -241,11 +245,14 @@ def http_load(targets, driver, *, qps, scope, duration, warmup=0, start_at=None)
 
     with ThreadPoolExecutor(max_workers=len(targets)) as pool:
         results = list(pool.map(one, targets))
+    window = {"start": wall_start, "end": wall_start + duration, "duration_seconds": duration}
+    if arrival_guard:
+        window["arrival_guard_seconds"] = arrival_guard
     return {
         "schema_version": 1,
         "driver": "http-v1",
         "request_sha256": digest(driver),
-        "window": {"start": wall_start, "end": wall_start + duration, "duration_seconds": duration},
+        "window": window,
         "target_qps": qps,
         "qps_scope": scope,
         "latency_scope": "requests started in the formal window, including their drain completions",
@@ -285,6 +292,11 @@ def validate_result(result, targets, *, qps, scope, duration, driver=None):
         "driver window mismatch",
     )
     require(result["target_qps"] == qps and result["qps_scope"] == scope, "driver load differs from plan")
+    if driver is not None and driver["kind"] == "http":
+        require(
+            window.get("arrival_guard_seconds", 0) == driver.get("arrival_guard_seconds", 0),
+            "HTTP arrival guard differs from frozen plan",
+        )
     split = latency_split(driver)
     if split is not None:
         _validate_split(split)
@@ -385,6 +397,8 @@ def _validate_http(driver):
     require(request["path"].startswith("/"), "HTTP path must start with /")
     require(bool(driver.get("success", {}).get("status_codes")), "explicit HTTP success criteria required")
     require(isinstance(driver.get("concurrency", 8), int) and driver.get("concurrency", 8) > 0, "invalid concurrency")
+    guard = driver.get("arrival_guard_seconds", 0)
+    require(finite(guard) and guard >= 0, "invalid HTTP arrival guard")
 
     if "latency_split" in driver:
         _validate_split(driver["latency_split"])

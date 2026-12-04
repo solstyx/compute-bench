@@ -284,19 +284,16 @@ def provider_type(spec):
 
 
 def usage_face(environment):
-    """The usage face of an inspected environment.
-
-    New descriptions carry their adapter's usage block. Descriptions sealed before
-    the block existed fall back to the platform adapter's defaults, so archived
-    evidence is re-evaluated with the rules it was produced under.
-    """
-    face = deepcopy(KubernetesEnvironment.USAGE)
-    if "usage" in environment:
-        face.update(environment["usage"])
-    else:
-        factory = platform_provider(environment.get("platform", "kubernetes")) or KubernetesEnvironment
-        face.update(deepcopy(getattr(factory, "USAGE", {})))
-    return face
+    """Read only the rules sealed with an inspected environment; never infer legacy defaults."""
+    face = environment.get("usage")
+    require(isinstance(face, dict), "missing frozen environment usage; use the batch's sealed runner, never current adapter defaults")
+    types = {"virtual_resources": list, "feature_keys": list, "pod_feature_checks": dict,
+             "effect_factors": dict, "policy_block_markers": list}
+    require(all(key in face and isinstance(face[key], expected) for key, expected in types.items()),
+            "incomplete frozen environment usage; use its sealed runner, do not fill from current defaults")
+    for key in ("virtual_resources", "feature_keys", "policy_block_markers"):
+        require(all(isinstance(value, str) and value for value in face[key]), "invalid frozen usage " + key)
+    return deepcopy(face)
 
 
 def provider(spec, client=None):

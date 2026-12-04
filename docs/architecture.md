@@ -34,6 +34,7 @@ Compute Bench 的项目名、Python 包和 CLI 分别为 `compute-bench`、`comp
 | `scenarios.py` | 测试方案 | 场景注册表：每种场景的计划规则、执行前约束、节点级判定、两两对比和边界轴／方向 |
 | `environments.py`、`tke.py`、provider adapter | 环境构建 | 规格校验、环境发现、采集器配置、资源构建；把实现面折算为使用面（含 `usage` 块） |
 | `suite.py`、`boundaries.py` | 执行计划 | 按套件配置绑定冻结方案与已检视环境、一次性就绪校验并封存、阶段编排、统一边界选点 |
+| **`ladder.py`（通用能力抽回）** | 执行编排／结果分析 | 逐档复核策略、单档冻结绑定与证据身份校验、有效容量边界、双臂容量增益上下限；只接受参数和平台校验回调，不依赖案例 |
 | `execution.py` | 测试执行 | `Trial` 分阶段流水线：准入、部署或只读接入、就绪、准备、收敛、测量、取证、释放、封存 |
 | `workloads.py`、`kubernetes.py` | 测试执行 | 部署渲染器与钩子注册表、调度失败分类、固定 context 的 Kubernetes 传输 |
 | `drivers.py` | 测试执行 | 驱动注册表：独立到达速率的 HTTP 流量及可执行驱动契约 |
@@ -73,7 +74,7 @@ Compute Bench 的项目名、Python 包和 CLI 分别为 `compute-bench`、`comp
 
 平台专属字段、资源键与规则的具体取值见[平台环境 demo](demos/tke-environment.md#适配器使用面示例)。通用执行器不解释这些名字；特性开关和节点策略不能反向成为工作负载或套件模板的依赖。
 
-在引入 `usage` 块之前封存的环境描述，按其 platform 对应适配器的默认值回填，归档证据仍按原规则复算。
+环境描述必须携带完整 `usage` 块。当前执行和分析不按平台默认值回填缺项；旧批缺少该块时明确拒绝，并使用对应批次的封存源码独立复算，不补写或覆盖历史环境。
 
 对照级别保存在 verdict 的 `comparison_level`：
 
@@ -82,6 +83,37 @@ Compute Bench 的项目名、Python 包和 CLI 分别为 `compute-bench`、`comp
 - `single_factor`（`feature_effect`）：再要求同一集群和平台、运行 Pod 程序身份相同、同用例同轮次且 QPS 可比、双方适配器声明同一归因规则，节点组特性只有目标字段不同。输出只代表这对受控试验在指定指标上的差异，不外推为硬件或整体业务收益。
 
 密度结果按完整用例参数和冻结测量档分别汇总。所有轮次编号必须恰好为 1 至预期轮数且逐轮通过；重复、缺档、越界或测量档不符时不发布已验证密度，报告保留证据缺口。
+
+## 通用密度阶梯与案例绑定
+
+**密度是框架能力。** 场景和预算判定由 scenarios.Density 提供；单次部署、发压、采集和释放仍由 execution.run 提供。逐档复核与容量上下限由 [compute_bench/ladder.py](../compute_bench/ladder.py) 提供，不另写一套发压或采集引擎。
+
+### 抽回框架的位置
+
+下表标明从案例密度模块抽回的通用职责。框架源码用 FRAMEWORK LIFT 标记；案例用 FRAMEWORK DELEGATION 标记调用点、CASE ONLY 标记保留职责。
+
+| 原案例职责 | 框架公开函数 | 案例保留内容 |
+| --- | --- | --- |
+| step_name／run_spec 的通用部分 | step_name、single_step_spec | 场景、profile、环境与输出引用 |
+| measured 的输入／试验／Pod校验与边界分类 | assess_step、classify_outcome | 实验节点与平台证据校验 |
+| reviewed 的结果包、UID和outcome绑定 | check_review_identity | 组件、CPU／内存系数及平台清理复核 |
+| progression 的连续性、缺档、首个有效边界停止 | progression | 冻结阶梯与review回调 |
+| next_item 的双臂顺序推进 | next_step | 哪些臂、实验前置门禁 |
+| capacity_result 的可比性、最高档、触顶与增益计算 | capacity_result | baseline／candidate选择与报告显示标签 |
+| run_step 的冻结绑定和单次执行 | execute_step（内部调用execution.run） | 平台绑定校验回调；执行批准由操作者提供 |
+
+### 两种执行策略
+
+| 策略 | 入口 | 放行和停止方式 |
+| --- | --- | --- |
+| 完整探索后选择正式复测点 | suite阶段编排＋boundaries.select | 先形成冻结探索档位覆盖，再按strict／lenient规则选复测点 |
+| 逐档复核，首个有效边界停止 | ladder.progression／next_step | 每档结果和review齐全后再推进；完整调度或业务／预算失败关闭该臂；不要求把边界之后的档位跑完 |
+
+两种策略不互相替代。掉单、缺证、保护中止、采集缺口、未清理或缺review不得转成容量边界；未测档不插值。双方都有有效边界才给精确已测档位增益；只观察到一侧边界时给对应上下限；双方都触顶不宣称真实容量差异。
+
+**接口边界：** 冻结计划、阶梯、臂标识、profile与预算由调用方传入；框架不出现机型、节点IP、批次或业务语言。平台校验回调负责实现面证据，不负责阶梯算法。capacity_result只分析已有结果；execute_step才调用执行器，调用前仍须获得本次测试批准。
+
+通用回归见 [tests/test_ladder.py](../tests/test_ladder.py)，只使用合成配置，不导入cases。案例回归只检验参数绑定、平台前置门禁和委托接线。
 
 ## 套件配置（schema_version 2）
 
