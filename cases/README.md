@@ -2,4 +2,4 @@
 
 | 案例                   | 范围                                                          | 入口                                                                                                                                     |
 | -------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| TKE S9 Java内存压缩与节点放大 | 固定Java cache-records，热10%／冷90%、coldRate=0；压缩验收后执行1×／2×单节点密度 | [案例说明](2026-12-02-tke-s9-memory-compression-expansion/README.md) · [测试计划](2026-12-02-tke-s9-memory-compression-expansion/TEST-PLAN.md) |
+| TKE S9 Java内存压缩与密度验收 | 固定Java cache-records，热10%／冷90%、coldRate=0；压缩验收后执行1×／2×单节点密度 | [案例说明](2026-12-02-tke-s9-java-memory-compression-density/README.md) · [测试计划](2026-12-02-tke-s9-java-memory-compression-density/TEST-PLAN.md) |

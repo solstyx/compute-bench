@@ -27,3 +27,8 @@ __pycache__/
 *.class
 .DS_Store
 .codex-worktree-name
+
+# Private case data stays ignored even when tracked case sources are renamed.
+/cases/*/.artifacts/
+/cases/*/.environment/
+/cases/*/compression-reference.json

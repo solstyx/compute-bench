@@ -157,6 +157,16 @@ def run_one(attempt, item, admission):
     return {"item": item, "benchmark": row["status"], "platform_review": "pending"}
 
 
+def reference_attempt(attempt_ref, expected_name, current_attempt):
+    """Resolve explicit private evidence without relocating an archived case directory."""
+    source = (CASE / attempt_ref).resolve()
+    require(source.parent.name == "attempts" and source.parent.parent.name == ".artifacts"
+            and source.parent.parent.parent.parent == CASE.parent.resolve()
+            and source != current_attempt and source.name == expected_name,
+            "invalid reference attempt")
+    return source
+
+
 def compression_gate(attempt, admission):
     """Gate density with a same-batch pair or pinned, independently replayed prior evidence."""
     inputs = read_inputs(attempt)
@@ -170,9 +180,7 @@ def compression_gate(attempt, admission):
     record = admission["compression_reference"]
     reviewed_evidence(attempt, record)
     reference = inputs["compression_reference"]
-    source = (CASE / record["attempt_ref"]).resolve()
-    require(source.parent == CASE / ".artifacts/attempts" and source != attempt
-            and source.name == reference["attempt"], "invalid reference attempt")
+    source = reference_attempt(record["attempt_ref"], reference["attempt"], attempt)
     root = (source / record["bundle_root_ref"]).resolve()
     require(root == (source / reference["bundle_root_ref"]).resolve() and root.is_relative_to(source) and root.is_dir(),
             "reference bundles differ from the pinned historical run root")

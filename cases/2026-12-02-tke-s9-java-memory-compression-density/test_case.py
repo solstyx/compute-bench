@@ -208,6 +208,23 @@ class JavaCaseTests(unittest.TestCase):
             with self.assertRaisesRegex(BenchError, "observed component containers"):
                 qualification.check_contract(root, admission, inputs)
 
+    def test_private_reference_path_survives_tracked_case_directory_rename(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = Path(tmp) / "cases"
+            current_case = cases / "current-case"
+            current = current_case / ".artifacts/attempts/current"
+            archived = cases / "archived-case/.artifacts/attempts/prior"
+            with patch.object(qualification, "CASE", current_case):
+                self.assertEqual(qualification.reference_attempt("../archived-case/.artifacts/attempts/prior", "prior", current), archived)
+                self.assertEqual(qualification.reference_attempt(".artifacts/attempts/prior", "prior", current),
+                                 current_case / ".artifacts/attempts/prior")
+                for ref, name in ((".artifacts/attempts/current", "current"),
+                                  ("../../outside/.artifacts/attempts/prior", "prior"),
+                                  ("../archived-case/raw/prior", "prior"),
+                                  ("../archived-case/.artifacts/attempts/prior", "different")):
+                    with self.subTest(ref=ref), self.assertRaisesRegex(BenchError, "invalid reference attempt"):
+                        qualification.reference_attempt(ref, name, current)
+
     def test_reference_script_is_pinned_before_starting_isolated_replay(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

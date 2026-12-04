@@ -1,4 +1,4 @@
-# S9 Java 内存压缩与节点放大承载能力验收
+# TKE S9 Java 内存压缩与密度验收
 
 ## 目标与范围
 
@@ -77,7 +77,7 @@ PYTHONPATH="$PWD:$case_dir" python3 -B -m unittest discover -s "$case_dir" -p 't
 
 ## 执行入口与证据
 
-从仓库根目录运行Python3.10+，设置PYTHONPATH="$PWD:$case_dir"。prepare只生成输入，不访问集群、不批准或启动测试。private_reference是操作者显式提供的私有JSON路径，不是仓库默认文件；density-only缺少该输入时拒绝准备，full不允许带该输入。历史封存脚本所需Python版本按其实际要求选用。
+从仓库根目录运行Python3.10+，设置PYTHONPATH="$PWD:$case_dir"。prepare只生成输入，不访问集群、不批准或启动测试。新批在当前案例路径下准备；历史批次和权威环境索引保持改名前的原位置，不迁移、不改写。参考记录的attempt_ref相对当前案例目录解析，可显式指向同一仓库cases下旧目录内的.artifacts/attempts批次；后续仍校验锁定批次及归档身份。private_reference是操作者显式提供的私有JSON路径，不是仓库默认文件；density-only缺少该输入时拒绝准备，full不允许带该输入。历史封存脚本所需Python版本按其实际要求选用。
 
 ~~~sh
 # 余下测试：只准备20个Java密度档
