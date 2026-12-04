@@ -13,6 +13,7 @@
 | Java制品指纹 | [workload-lock.json](workload-lock.json) |
 | 压缩前置参考 | prepare时显式传入私有配置；只封存到本批，不作为仓库文件 |
 | 既有环境与组件要求 | [environment.json](environment.json) · [environment-contract.json](environment-contract.json) |
+| 权威环境管理与连接 | [case_environment.py](case_environment.py)；case.py environment只读解析本案例.environment/ownership.json |
 | 官方发行基线 | [release.json](release.json) |
 | IaC | [infra/main.tf.json](infra/main.tf.json) · [变量](infra/variables.tf) |
 
@@ -20,7 +21,9 @@
 
 Java源码及固定制品摘要是本案例测试输入，不代表已完成正式验收。Dockerfile提供构建方式，但重建不保证产出相同digest；续测使用经校验OCI归档中的原镜像。探索阶段记录只保留在私有批次中，不纳入仓库或充当正式验收结论。
 
-执行只消费prepare封存的配置与源码身份；历史批次及权威环境资料保留改名前的原路径，只用自己的封存版本复算。新批在本目录准备；私有参考的attempt_ref相对本目录显式指定，可指向同一仓库cases下原案例目录中的.artifacts/attempts批次，不能越出该边界。旧批缺少新版输入结构时明确拒绝，不补用当前配置。
+源码、权威环境和全部历史资料统一在本案例。环境索引.environment/ownership.json的相对路径以本案例根目录为基准；case.py environment只读列出既有state、变量、kubeconfig及SSH密钥入口，不运行Terraform。prepare封存环境文件指纹、资源身份和源码；run-one校验后自动绑定权威kubeconfig，缺项、身份漂移或错误连接变量直接拒绝，不初始化空state。
+
+私有参考的attempt_ref只允许指向本案例.artifacts/attempts中的其他批次。历史原件保持原字节，复算从封存源码归档识别原案例名，在一次性独立副本中兼容旧布局，不依赖第二个永久案例。旧批缺少新版输入结构时只用自己的封存版本，不补用当前配置。
 
 审批、证据记录、归档与资源保护要求见[仓库规范](../../AGENTS.md)。
 

@@ -8,6 +8,7 @@ import sys
 from compute_bench.common import digest, load, require
 from compute_bench.plans import freeze, read_frozen
 from case_inputs import bound_plan, capture, read_inputs, scenario, seal_runner, selection
+from case_environment import bound_connection, management_view
 import density
 import qualification
 
@@ -80,6 +81,16 @@ def next_item(attempt, admission):
 
 
 def run_one(attempt, item, admission):
+    # The Python entry must enforce the same admission as the CLI.
+    require(qualification.read_admission(attempt) == admission, "execution admission differs from the reviewed batch")
+    inputs = read_inputs(attempt)
+    permitted = set(density_items(inputs)) | (set(COMPRESSION) if inputs["execution_scope"] == "full" else set())
+    require(item in permitted, "unknown or out-of-scope Java item")
+    with bound_connection(qualification.CASE, inputs["environment_binding"], admission):
+        return _run_one(attempt, item, admission)
+
+
+def _run_one(attempt, item, admission):
     require(item is not None and next_item(attempt, admission) == item, "Java item is not admitted")
     if item in COMPRESSION:
         require(load(attempt / "specs" / f"{item}.json") == compression_spec(item), "Java compression run spec changed")
@@ -88,16 +99,40 @@ def run_one(attempt, item, admission):
     return density.run_step(attempt, arm, replicas, admission)
 
 
+def comparison_report(attempt, admission):
+    inputs = read_inputs(attempt)
+    if inputs["execution_scope"] == "full":
+        require(not admission.get("compression_reference"), "full same-batch test cannot borrow a prior pair")
+        pair = qualification.compare(attempt, "java", admission)
+    else:
+        pair = qualification.compression_gate(attempt, admission)
+    if not pair["pod_target_met"]:
+        require({p.name for p in (attempt / "bundles").iterdir()} <= set(COMPRESSION),
+                "density ran before the Java compression gate passed")
+        # A valid negative measurement is reportable; it is not admission to density.
+        return {"compression": pair, "density": {"status": "not_started", "reason": "compression_gate_not_met"}}
+    return {"compression": pair, "density": density.capacity_result(attempt, "java", admission)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("prepare", "next", "run-one", "verify-item", "compare"))
-    parser.add_argument("attempt", type=Path)
+    parser.add_argument("action", choices=("environment", "prepare", "next", "run-one", "verify-item", "compare"))
+    parser.add_argument("attempt", type=Path, nargs="?", help="required except for the read-only environment view")
     parser.add_argument("selection", nargs="?")
     parser.add_argument("--scope", choices=("full", "density-only"), default=None,
                         help="prepare only: full means same-batch compression plus density, not environment provisioning")
     parser.add_argument("--compression-reference", type=Path,
                         help="prepare density-only: operator-supplied private reference JSON; never stored as repo config")
     args = parser.parse_args()
+    if args.action == "environment":
+        require(args.attempt is None and args.selection is None and args.scope is None
+                and args.compression_reference is None, "environment view takes no batch or test inputs")
+        return management_view(qualification.CASE)
+    require(args.attempt is not None, "a case attempt is required")
+    if args.action in ("run-one", "verify-item"):
+        require(args.selection is not None, "this action requires a Java step selection")
+    else:
+        require(args.selection is None, "this action does not accept a step selection")
     attempt = args.attempt.resolve()
     if args.action == "prepare":
         return prepare(attempt, args.scope or "density-only", args.compression_reference)
@@ -116,8 +151,7 @@ def main():
         require(args.selection in items, "unknown Java density step")
         row, outcome = density.reviewed(attempt, *items[args.selection], admission)
         return {"step": args.selection, "outcome": outcome, "trial": row}
-    return {"compression": qualification.compression_gate(attempt, admission),
-            "density": density.capacity_result(attempt, "java", admission)}
+    return comparison_report(attempt, admission)
 
 
 if __name__ == "__main__":

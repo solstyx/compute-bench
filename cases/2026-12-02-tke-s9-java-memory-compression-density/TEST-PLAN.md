@@ -77,9 +77,17 @@ PYTHONPATH="$PWD:$case_dir" python3 -B -m unittest discover -s "$case_dir" -p 't
 
 ## 执行入口与证据
 
-从仓库根目录运行Python3.10+，设置PYTHONPATH="$PWD:$case_dir"。prepare只生成输入，不访问集群、不批准或启动测试。新批在当前案例路径下准备；历史批次和权威环境索引保持改名前的原位置，不迁移、不改写。参考记录的attempt_ref相对当前案例目录解析，可显式指向同一仓库cases下旧目录内的.artifacts/attempts批次；后续仍校验锁定批次及归档身份。private_reference是操作者显式提供的私有JSON路径，不是仓库默认文件；density-only缺少该输入时拒绝准备，full不允许带该输入。历史封存脚本所需Python版本按其实际要求选用。
+从仓库根目录运行Python3.10+，设置PYTHONPATH="$PWD:$case_dir"。源码、私有环境及全部历史批次只保留在当前案例。prepare只生成输入，不访问集群、不批准或启动测试；先校验本案例.environment/ownership.json，以案例根目录解析权威文件，冻结全部已有.tf／.tf.json、provider锁文件、变量及连接资料的指纹、state lineage／serial和完整受管资源身份。IaC文件新增、删除及内容变化均拒绝续用该批绑定；缺失的历史provider锁不以当前文件补写。缺索引、缺文件、空state或身份不匹配直接拒绝。
+
+case.py environment只读显示唯一环境管理入口，既有主state与发压机state分别留在其权威工作目录，不复制为第二套有效state。主变量文件中的冻结SSH公钥绝对路径不改写；后续经批准的Terraform操作使用environment输出的variable_overrides.ssh_public_key_path覆盖为本案例实际路径，并显式使用输出的state和variables。禁止对本案例调用通用provision创建空workspace；本入口不运行Terraform，不自动init、plan、apply或destroy。
+
+run-one的CLI与Python入口都重新校验完整批次准入、所选Java项、冻结环境指纹和准入集群UID，临时设置权威CB_KUBECONFIG，结束后恢复原进程环境。若外部CB_KUBECONFIG指向其他文件，直接拒绝；环境快照的connection_ref和context也须匹配冻结绑定。实际环境和组件准入仍须本批原始证据，管理索引中的历史状态不能代替实时复核。
+
+参考记录的attempt_ref相对当前案例目录解析，只允许本案例.artifacts/attempts中的其他批次。历史原件和归档内路径不改写；封存源码归档确定原案例名，复算在一次性独立副本中保留原布局，无永久旧目录和链接到原件的可写视图。private_reference是操作者显式提供的私有JSON路径，不是仓库默认文件；density-only缺少或结构不完整的参考输入时拒绝准备，full不允许带该输入。参考须包含合法批次名、批内相对路径、三个SHA-256摘要、复算函数名与结果路径。历史复算临时副本由父进程回收，正常结束、错误及子进程超时都不留下有效副本；历史封存脚本所需Python版本按其实际要求选用。
 
 ~~~sh
+# 只读查看权威环境入口；不访问云端、不创建资源
+python3 -B "$case_dir/case.py" environment
 # 余下测试：只准备20个Java密度档
 python3 -B "$case_dir/case.py" prepare "$attempt" --scope density-only --compression-reference "$private_reference"
 # 同批完整测试：显式选full，不得对已有批次切换范围
@@ -92,9 +100,9 @@ python3 -B "$case_dir/case.py" verify-item "$attempt" "$step"
 python3 -B "$case_dir/case.py" compare "$attempt"
 ~~~
 
-两个prepare示例是互斥选择，不得顺序对同一批次执行。一个run spec只绑定一个场景、一个节点及一个副本数，stop_on_incomplete=true。每次只启动next返回的一项。
+两个prepare示例是互斥选择，不得顺序对同一批次执行。full的有效压缩对照低于30%时，compare仍输出实测压缩结果，将密度标为未启动，不给容量结论；不得将不达标结果当成密度准入。一个run spec只绑定一个场景、一个节点及一个副本数，stop_on_incomplete=true。每次只启动next返回的一项。
 
-- selection.json固定plan_id=s9-java、execution_scope和inputs_sha256；frozen/case-inputs.json保存业务模板、环境契约、官方基线、业务制品锁、参考证据配置及执行源码摘要。执行源码、业务配置和Java源文件归档为artifacts/source.tar.gz；私有参考配置仅在本批冻结输入中保存。
+- selection.json固定plan_id=s9-java、execution_scope和inputs_sha256；frozen/case-inputs.json保存业务模板、环境契约、官方基线、业务制品锁、参考证据配置、environment_binding及执行源码摘要。environment_binding只含权威文件相对路径／摘要、连接引用和资源身份，不含state全文、凭据或密钥内容。执行源码、业务配置和Java源文件归档为artifacts/source.tar.gz；私有参考配置仅在本批冻结输入中保存。
 - 后续next、run-one、verify-item和compare只消费本批冻结输入。执行代码摘要漂移或缺少冻结输入时明确拒绝；旧批只能用各自封存源码复算，不能补用当前模板或适配器默认值。
 - admission.json使用[仓库证据记录要求](../../AGENTS.md#证据记录与复核)，并含本案例的plan_id、execution_scope、inputs_sha256、addon_version、support_level、cluster_uid、三个node_uids、images.java和三个组件实际manifest。
 - contract_evidence引用本批环境契约复核原件；该原件的nodes按三个测试节点名映射到各自原始记录。每个记录包含原始Kubernetes Node对象node、受管组件Pod原件component_pod，以及cgroup_version、cgroup_driver、native_mode、runtime_compression。门禁从组件Pod原件核对节点绑定、UID、Ready和三个容器的实际imageID，不只相信admission内填写的摘要。门禁核对节点UID、kubelet版本、OS、内核、cgroup和压缩能力，再按冻结环境契约核对实际组件摘要；不接受只有passed而没有原件的声明。
@@ -122,4 +130,4 @@ python3 -B "$case_dir/case.py" compare "$attempt"
 
 ## 当前状态
 
-本计划尚未执行正式验收，1×／2×密度没有正式容量结论。Java固定输入、通用密度框架、环境契约与批次封存实现已准备；100ms发压保护及上述改造的运行回归待验证。新的回归、功能探针和密度须先确认本次执行清单；提交代码不等于批准执行测试。
+本计划尚未执行正式验收，1×／2×密度没有正式容量结论。Java固定输入、通用密度框架、环境契约、单案例权威环境绑定与批次封存实现已准备；100ms发压保护、环境绑定及历史临时布局兼容的运行回归待验证。新的回归、功能探针和密度须先确认本次执行清单；提交代码不等于批准执行测试。

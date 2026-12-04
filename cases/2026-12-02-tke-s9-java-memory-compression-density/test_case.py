@@ -1,7 +1,10 @@
 """Offline regression for sealed Java inputs, environment contracts and explicit scopes."""
 
 from copy import deepcopy
+import io
 import json
+import os
+import tarfile
 from pathlib import Path
 import shutil
 import tempfile
@@ -13,17 +16,19 @@ import case_inputs
 import density
 import qualification
 import sealed_reference
+from test_environment import management_fixture
 from compute_bench.common import BenchError, digest, file_hash, load
 
 
 class JavaCaseTests(unittest.TestCase):
     def fixture(self, root):
         original = qualification.CASE
-        for name in ("workload-lock.json", "environment-contract.json", "release.json",
+        for name in ("environment.json", "workload-lock.json", "environment-contract.json", "release.json",
                      "plans/java.json", "workload/ComputeWorkload.java"):
             destination = root / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(original / name, destination)
+        management_fixture(root, load(root / "environment.json"))
 
     def private_reference(self, root):
         path = root / ".artifacts/private-reference.json"
@@ -48,9 +53,12 @@ class JavaCaseTests(unittest.TestCase):
     def test_only_java_items_and_arms_are_selected(self):
         self.assertEqual(qualification.ORDER, ("java-native-plain", "java-compressed"))
         self.assertEqual(density.ARMS, ("java-compressed", "java-amplified"))
-        inputs = case_inputs.capture(qualification.CASE, "full")
-        self.assertEqual(len(case.density_items(inputs)), 20)
-        self.assertTrue(all(item.startswith("java-") for item in case.density_items(inputs)))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.fixture(root)
+            inputs = case_inputs.capture(root, "full")
+            self.assertEqual(len(case.density_items(inputs)), 20)
+            self.assertTrue(all(item.startswith("java-") for item in case.density_items(inputs)))
 
     def test_non_java_item_is_rejected_before_reading_inputs(self):
         with self.assertRaisesRegex(BenchError, "only Java"):
@@ -70,6 +78,68 @@ class JavaCaseTests(unittest.TestCase):
                 self.assertEqual(len(list((attempt / "specs").glob("*.json"))), count)
                 self.assertEqual("compression_reference" in inputs, scope == "density-only")
                 self.assertTrue((attempt / "artifacts/source.tar.gz").is_file())
+
+    def test_environment_cli_is_read_only_and_needs_no_attempt(self):
+        with patch("sys.argv", ["case.py", "environment"]), patch.object(case, "management_view", return_value={"cloud_calls": False}) as view, patch.object(qualification, "read_admission") as admission:
+            self.assertEqual(case.main(), {"cloud_calls": False})
+            view.assert_called_once_with(qualification.CASE)
+            admission.assert_not_called()
+
+    def test_run_wrapper_binds_authoritative_connection_before_dispatch(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {}, clear=True):
+            root = Path(tmp)
+            attempt, _ = self.prepared(root, "full")
+            inputs = case_inputs.read_inputs(attempt)
+            binding = inputs["environment_binding"]
+            def dispatch(*args):
+                self.assertEqual(os.environ[binding["connection_ref"]], str(root / binding["files"]["kubeconfig"]["path"]))
+                return {"fixture": True}
+            admission = {"cluster_uid": binding["cluster_uid"]}
+            with patch.object(qualification, "CASE", root), patch.object(qualification, "read_admission", return_value=admission) as review, patch.object(case, "_run_one", side_effect=dispatch):
+                self.assertEqual(case.run_one(attempt, "java-native-plain", admission), {"fixture": True})
+                review.assert_called_once_with(attempt)
+            self.assertNotIn(binding["connection_ref"], os.environ)
+
+    def test_run_entry_rejects_unreviewed_admission_and_unknown_step(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            attempt, _ = self.prepared(root, "full")
+            binding = case_inputs.read_inputs(attempt)["environment_binding"]
+            admission = {"cluster_uid": binding["cluster_uid"]}
+            with patch.object(qualification, "read_admission", return_value=admission), patch.object(case, "_run_one") as dispatch:
+                with self.assertRaisesRegex(BenchError, "admission differs"):
+                    case.run_one(attempt, "java-native-plain", {**admission, "not_reviewed": True})
+                with self.assertRaisesRegex(BenchError, "unknown or out-of-scope"):
+                    case.run_one(attempt, "unknown-step", admission)
+                dispatch.assert_not_called()
+
+    def test_invalid_cli_step_arguments_fail_before_reading_admission(self):
+        for action, extra in (("prepare", ["unexpected"]), ("next", ["unexpected"]),
+                              ("compare", ["unexpected"]), ("run-one", []), ("verify-item", [])):
+            with self.subTest(action=action), patch("sys.argv", ["case.py", action, "/fixture/batch", *extra]), patch.object(qualification, "read_admission") as admission, patch.object(case, "prepare") as prepare:
+                with self.assertRaisesRegex(BenchError, "selection"):
+                    case.main()
+                admission.assert_not_called()
+                prepare.assert_not_called()
+
+    def test_incomplete_or_unsafe_private_reference_is_refused_before_preparation(self):
+        for key, value in (("replay_function", None), ("replay_script", "../escape.py"),
+                           ("source_archive", "/outside.tar.gz"), ("result_path", []),
+                           ("archive_sha256", "not-a-digest")):
+            with self.subTest(field=key), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self.fixture(root)
+                path = self.private_reference(root)
+                reference = load(path)
+                if value is None:
+                    reference.pop(key)
+                else:
+                    reference[key] = value
+                path.write_text(json.dumps(reference))
+                attempt = root / ".artifacts/attempts/invalid-reference"
+                with patch.object(qualification, "CASE", root), self.assertRaises(BenchError):
+                    case.prepare(attempt, "density-only", path)
+                self.assertFalse(attempt.exists())
 
     def test_density_only_requires_explicit_private_reference_before_preparation(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -128,6 +198,21 @@ class JavaCaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(BenchError, "missing sealed case inputs"):
             case_inputs.read_inputs(Path(tmp))
 
+    def test_negative_same_batch_compression_is_reported_without_density(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "bundles").mkdir()
+            pair = {"language": "java", "pod_target_met": False, "metrics": {"pod_memory_p95": {"saved_ratio": 0.2}}}
+            with patch.object(case, "read_inputs", return_value={"execution_scope": "full"}), patch.object(qualification, "compare", return_value=pair), patch.object(qualification, "compression_gate") as gate, patch.object(density, "capacity_result") as capacity:
+                report = case.comparison_report(root, {})
+                self.assertEqual(report["compression"], pair)
+                self.assertEqual(report["density"]["status"], "not_started")
+                gate.assert_not_called()
+                capacity.assert_not_called()
+                (root / "bundles/java-compressed-density-4").mkdir()
+                with self.assertRaisesRegex(BenchError, "density ran before"):
+                    case.comparison_report(root, {})
+
     def test_full_same_batch_testing_cannot_borrow_a_prior_pair(self):
         with patch.object(qualification, "read_inputs", return_value={"execution_scope": "full"}):
             with self.assertRaisesRegex(BenchError, "cannot borrow"):
@@ -148,7 +233,8 @@ class JavaCaseTests(unittest.TestCase):
             self.assertFalse(attempt.exists())
 
     def contract_fixture(self, root):
-        inputs = case_inputs.capture(qualification.CASE, "full")
+        self.fixture(root)
+        inputs = case_inputs.capture(root, "full")
         contract = inputs["environment_contract"]
         components = {k: v["manifest"] for k, v in inputs["release"]["components"].items()}
         components.update(contract["component_overrides"])
@@ -208,28 +294,68 @@ class JavaCaseTests(unittest.TestCase):
             with self.assertRaisesRegex(BenchError, "observed component containers"):
                 qualification.check_contract(root, admission, inputs)
 
-    def test_private_reference_path_survives_tracked_case_directory_rename(self):
+    def test_private_reference_stays_inside_the_single_case(self):
         with tempfile.TemporaryDirectory() as tmp:
-            cases = Path(tmp) / "cases"
-            current_case = cases / "current-case"
+            current_case = Path(tmp) / "cases/current-case"
             current = current_case / ".artifacts/attempts/current"
-            archived = cases / "archived-case/.artifacts/attempts/prior"
+            prior = current_case / ".artifacts/attempts/prior"
+            prior.mkdir(parents=True)
             with patch.object(qualification, "CASE", current_case):
-                self.assertEqual(qualification.reference_attempt("../archived-case/.artifacts/attempts/prior", "prior", current), archived)
-                self.assertEqual(qualification.reference_attempt(".artifacts/attempts/prior", "prior", current),
-                                 current_case / ".artifacts/attempts/prior")
+                self.assertEqual(qualification.reference_attempt(".artifacts/attempts/prior", "prior", current), prior)
                 for ref, name in ((".artifacts/attempts/current", "current"),
+                                  ("../another-case/.artifacts/attempts/prior", "prior"),
                                   ("../../outside/.artifacts/attempts/prior", "prior"),
-                                  ("../archived-case/raw/prior", "prior"),
-                                  ("../archived-case/.artifacts/attempts/prior", "different")):
+                                  ("raw/prior", "prior"), (".artifacts/attempts/prior", "different")):
                     with self.subTest(ref=ref), self.assertRaisesRegex(BenchError, "invalid reference attempt"):
                         qualification.reference_attempt(ref, name, current)
+
+    def test_historical_view_uses_original_name_without_links_or_original_writes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            attempt = root / "current-case/.artifacts/attempts/prior"
+            attempt.mkdir(parents=True)
+            original = attempt / "evidence.json"
+            original.write_text("frozen original")
+            scratch = root / "scratch"
+            scratch.mkdir()
+            view = sealed_reference.reference_view(attempt, scratch, "archived-fixture")
+            self.assertEqual(view.parents[2].name, "archived-fixture")
+            copied = view / original.name
+            self.assertNotEqual(copied.stat().st_ino, original.stat().st_ino)
+            copied.write_text("scratch mutation")
+            self.assertEqual(original.read_text(), "frozen original")
+            for name in ("../escape", ".", ".."):
+                with self.assertRaisesRegex(ValueError, "unsafe archived case name"):
+                    sealed_reference.reference_view(attempt, scratch, name)
+
+    def test_replay_timeout_cleans_parent_owned_scratch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "replay.py").write_text("fixture")
+            with tarfile.open(root / "source.tar.gz", "w:gz") as archive:
+                payload = b"# synthetic archived source"
+                member = tarfile.TarInfo("cases/archived-fixture/qualification.py")
+                member.size = len(payload)
+                archive.addfile(member, io.BytesIO(payload))
+            reference = {"replay_script": "replay.py", "replay_script_sha256": file_hash(root / "replay.py"),
+                         "source_archive": "source.tar.gz", "source_archive_sha256": file_hash(root / "source.tar.gz"),
+                         "replay_function": "main", "result_path": ["pair"]}
+            before = file_hash(root / "replay.py")
+            with patch.object(sealed_reference.subprocess, "run", side_effect=sealed_reference.subprocess.TimeoutExpired("fixture", 300)) as run:
+                with self.assertRaisesRegex(BenchError, "timed out"):
+                    sealed_reference.replay_reference(root, reference)
+                self.assertFalse(Path(run.call_args.args[0][-2]).exists())
+            self.assertEqual(file_hash(root / "replay.py"), before)
 
     def test_reference_script_is_pinned_before_starting_isolated_replay(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for name in ("replay.py", "source.tar.gz"):
-                (root / name).write_text("fixture")
+            (root / "replay.py").write_text("fixture")
+            with tarfile.open(root / "source.tar.gz", "w:gz") as archive:
+                payload = b"# synthetic archived source"
+                member = tarfile.TarInfo("cases/archived-fixture/qualification.py")
+                member.size = len(payload)
+                archive.addfile(member, io.BytesIO(payload))
             reference = {"replay_script": "replay.py", "replay_script_sha256": file_hash(root / "replay.py"),
                          "source_archive": "source.tar.gz", "source_archive_sha256": file_hash(root / "source.tar.gz"),
                          "replay_function": "main", "result_path": ["pair"]}
@@ -239,6 +365,8 @@ class JavaCaseTests(unittest.TestCase):
                 run.return_value.stdout = json.dumps({"pair": result})
                 self.assertEqual(sealed_reference.replay_reference(root, reference), result)
                 self.assertIn("-B", run.call_args.args[0])
+                self.assertEqual(run.call_args.args[0][-1], "archived-fixture")
+                self.assertFalse(Path(run.call_args.args[0][-2]).exists())
                 (root / "replay.py").write_text("drift")
                 with self.assertRaisesRegex(BenchError, "changed"):
                     sealed_reference.replay_reference(root, reference)

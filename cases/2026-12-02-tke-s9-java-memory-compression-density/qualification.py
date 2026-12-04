@@ -14,6 +14,7 @@ CASE = Path(__file__).resolve().parent
 ORDER = ("java-native-plain", "java-compressed")
 from case_inputs import PLAN_ID, bound_plan, read_inputs, selection
 from sealed_reference import replay_reference
+from case_environment import verify_binding
 
 
 def reviewed_evidence(directory, record):
@@ -40,6 +41,9 @@ def expected_plan(attempt, item, admission):
 
 def check_environment(environment, item, admission, inputs):
     contract = inputs["environment_contract"]
+    binding = inputs["environment_binding"]
+    require(environment.get("connection_ref") == binding["connection_ref"]
+            and environment.get("context") == binding["context"], "environment connection differs from management binding")
     group = item.split("-", 1)[1]
     require(environment["cluster_uid"] == admission["cluster_uid"] and bool(environment["cluster_uid"]), "cluster differs from reviewed admission")
     groups, nodes = environment["node_groups"], environment["nodes"]
@@ -158,11 +162,11 @@ def run_one(attempt, item, admission):
 
 
 def reference_attempt(attempt_ref, expected_name, current_attempt):
-    """Resolve explicit private evidence without relocating an archived case directory."""
+    """Resolve an explicit prior batch inside this single case only."""
     source = (CASE / attempt_ref).resolve()
     require(source.parent.name == "attempts" and source.parent.parent.name == ".artifacts"
-            and source.parent.parent.parent.parent == CASE.parent.resolve()
-            and source != current_attempt and source.name == expected_name,
+            and source.parent == CASE.resolve() / ".artifacts/attempts"
+            and source != current_attempt and source.name == expected_name and source.is_dir(),
             "invalid reference attempt")
     return source
 
@@ -257,5 +261,6 @@ def read_admission(attempt):
     require(admission.get("plan_id") == PLAN_ID and admission["execution_scope"] == inputs["execution_scope"]
             and admission["inputs_sha256"] == selection(inputs)["inputs_sha256"], "admission differs from sealed case inputs")
     require(admission["images"] == {"java": inputs["workload_lock"]["image"]}, "image differs from frozen workload lock")
+    verify_binding(CASE, inputs["environment_binding"], admission)
     check_contract(attempt, admission, inputs)
     return admission

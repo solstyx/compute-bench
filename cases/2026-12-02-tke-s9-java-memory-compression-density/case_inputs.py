@@ -5,11 +5,13 @@ import gzip
 import hashlib
 import io
 import json
+import re
 from pathlib import Path
 import tarfile
 
-from compute_bench.common import digest, file_hash, load, require
+from compute_bench.common import digest, file_hash, finite, load, require
 from compute_bench.plans import read_plan, validate
+from case_environment import capture_binding
 
 PLAN_ID = "s9-java"
 SCOPES = ("density-only", "full")
@@ -43,6 +45,32 @@ def runner_sources():
     return {str(p.relative_to(SOURCE_ROOT)): file_hash(p) for p in sorted(paths)}
 
 
+def validate_reference(reference):
+    require(isinstance(reference, dict) and reference.get("schema_version") == 1,
+            "unsupported private compression reference")
+    for key in ("attempt", "replay_script", "source_archive", "bundle_root_ref", "replay_function"):
+        require(isinstance(reference.get(key), str) and reference[key], "incomplete private compression reference: " + key)
+    name = reference["attempt"]
+    require(Path(name).name == name and name not in (".", ".."), "invalid reference attempt name")
+    for key in ("replay_script", "source_archive", "bundle_root_ref"):
+        path = Path(reference[key])
+        require(not path.is_absolute() and ".." not in path.parts and path.parts,
+                "reference path must stay inside its batch: " + key)
+    for key in ("archive_sha256", "replay_script_sha256", "source_archive_sha256"):
+        require(isinstance(reference.get(key), str) and re.fullmatch("[0-9a-f]{64}", reference[key]),
+                "invalid private compression reference digest: " + key)
+    require(reference["replay_function"].isidentifier(), "invalid reference replay function")
+    require(isinstance(reference.get("result_path"), list) and reference["result_path"]
+            and all(isinstance(key, str) and key for key in reference["result_path"]),
+            "incomplete private compression reference: result_path")
+    if "arrival_guard_change" in reference:
+        change = reference["arrival_guard_change"]
+        require(isinstance(change, dict) and set(change) == {"from", "to"}
+                and all(finite(value) and value >= 0 for value in change.values()),
+                "invalid reference arrival guard declaration")
+    return reference
+
+
 def capture(case_dir, scope, compression_reference=None):
     require(scope in SCOPES, "unknown Java execution scope")
     require(scope == "density-only" or compression_reference is None, "full scope cannot import a prior reference")
@@ -59,16 +87,12 @@ def capture(case_dir, scope, compression_reference=None):
         "template": read_plan(case_dir / "plans/java.json"),
         "workload_lock": lock,
         "environment_contract": load(case_dir / "environment-contract.json"),
+        "environment_binding": capture_binding(case_dir),
         "release": load(case_dir / "release.json"),
         "runner_sources": runner_sources(),
     }
     if scope == "density-only":
-        reference = load(Path(compression_reference))
-        require(reference.get("schema_version") == 1 and reference.get("attempt")
-                and reference.get("archive_sha256") and reference.get("bundle_root_ref")
-                and reference.get("replay_script_sha256") and reference.get("source_archive_sha256"),
-                "incomplete private compression reference")
-        inputs["compression_reference"] = reference
+        inputs["compression_reference"] = validate_reference(load(Path(compression_reference)))
     require({s["id"] for s in inputs["template"]["scenarios"]} == {"equal-qps", "density"}, "unexpected Java scenarios")
     for identifier in ("equal-qps", "density"):
         bound_plan(inputs, identifier)
@@ -108,6 +132,10 @@ def read_inputs(attempt):
     inputs = frozen["inputs"]
     require(inputs.get("schema_version") == 1 and inputs.get("plan_id") == PLAN_ID
             and inputs.get("execution_scope") in SCOPES, "invalid sealed case identity")
+    require(isinstance(inputs.get("environment_binding"), dict)
+            and inputs["environment_binding"].get("schema_version") == 1
+            and inputs["environment_binding"].get("path_base") == "case-root",
+            "missing sealed authoritative environment binding; use this batch's sealed runner")
     require(frozen["sha256"] == digest(inputs) and load(attempt / "selection.json") == selection(inputs),
             "sealed case input or selection hash mismatch")
     require(inputs["runner_sources"] == runner_sources(), "runner source drift; use the batch's sealed runner")
