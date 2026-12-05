@@ -1,6 +1,9 @@
 """Internal Java compression execution and evidence checks; use case.py as the CLI."""
 
+from base64 import b64decode
 from copy import deepcopy
+from hashlib import sha256
+import json
 from pathlib import Path
 
 from compute_bench.common import digest, file_hash, load, relative_difference, require
@@ -219,6 +222,28 @@ def check_node_info(info, contract):
     require(info["kernelVersion"].startswith(contract["kernel_prefix"]), "kernel differs from contract")
 
 
+def check_component_image(status, manifest, platform, official, runtime):
+    require(status.get("ready") is True, "observed component containers differ from frozen contract")
+    if status["imageID"].endswith(manifest):
+        return
+    error = "observed component containers differ from frozen contract"
+    require(official and status["imageID"].endswith(official["index"]) and runtime, error)
+    index_bytes = b64decode(runtime["index_bytes_base64"], validate=True)
+    manifest_bytes = b64decode(runtime["manifest_bytes_base64"], validate=True)
+    require("sha256:" + sha256(index_bytes).hexdigest() == official["index"]
+            and "sha256:" + sha256(manifest_bytes).hexdigest() == manifest, error)
+    system, architecture = platform.split("/", 1)
+    selected = [row["digest"] for row in json.loads(index_bytes)["manifests"]
+                if row.get("platform", {}).get("os") == system
+                and row.get("platform", {}).get("architecture") == architecture]
+    container = runtime["container_inspect"]["status"]
+    image = runtime["image_inspect"]["status"]
+    require(selected == [manifest] and container["state"] == "CONTAINER_RUNNING"
+            and status["containerID"].split("://", 1)[-1] == container["id"]
+            and container["imageRef"] in [image["id"], *image.get("repoDigests", [])]
+            and image["id"] == json.loads(manifest_bytes)["config"]["digest"], error)
+
+
 def check_contract(attempt, admission, inputs):
     contract, release = inputs["environment_contract"], inputs["release"]
     require(contract["schema_version"] == 1 and contract["mode"] == "approved_custom_repair_cgroup_v1"
@@ -246,9 +271,11 @@ def check_contract(attempt, admission, inputs):
         pod = facts["component_pod"]
         require(pod["metadata"]["uid"] and pod["spec"]["nodeName"] == name, "component evidence node identity mismatch")
         observed_components = {s["name"]: s for s in pod["status"]["containerStatuses"]}
-        require(components.keys() <= observed_components.keys() and all(
-            observed_components[k]["ready"] is True and observed_components[k]["imageID"].endswith(v)
-            for k, v in components.items()), "observed component containers differ from frozen contract")
+        require(components.keys() <= observed_components.keys(), "observed component containers differ from frozen contract")
+        for component, manifest in components.items():
+            official = None if component in contract["component_overrides"] else release["components"][component]
+            check_component_image(observed_components[component], manifest, inputs["workload_lock"]["platform"],
+                                  official, facts.get("component_runtime", {}).get(component))
         require(all(facts[k] == contract[k] for k in ("cgroup_version", "cgroup_driver", "native_mode")), "observed runtime differs from contract")
         require(not contract["runtime_compression_required"] or facts["runtime_compression"] is True, "runtime compression capability unverified")
 

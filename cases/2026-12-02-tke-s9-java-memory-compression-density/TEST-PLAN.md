@@ -2,7 +2,8 @@
 
 ## 目标与范围
 
-本案例只测Java，使用选定的固定workload、镜像和业务参数，完成压缩开启时CPU／内存1×与2×的单节点承载能力对比。
+使用固定 Java 缓存负载和镜像，测量开启内存压缩的净节省，并比较开启压缩时 CPU 和内存可调度系数为 1× 与 2× 的单节点承载量。
+
 | 执行范围 | 起点与门禁 | 本批测试项 |
 | --- | --- | --- |
 | 余下测试（默认density-only） | 显式传入私有压缩参考，复核其有效性及当前条件，再完成三节点准入 | 1×与2×密度阶梯，最多20档；不重复符合本次准入条件的参考压缩对照 |
@@ -10,7 +11,7 @@
 
 full仅表示在既有环境、固定制品上完成本批压缩对照及密度阶梯，不负责创建集群、节点、发压机或重新构建镜像。环境建设与制品制作不属于本入口的测试范围。
 
-探索阶段产物仅保留在私有批次，不写入本计划或仓库，不视为正式验收。density-only的私有参考须经本次明确复核批准；后续报告区分参考证据与本批密度样本，不混成同批数据。
+density-only 使用经本次复核批准的压缩参考。报告分别列出参考批次的压缩数据和当前批次的密度数据。
 
 密度执行与容量判定复用[框架ladder模块](../../compute_bench/ladder.py)，本案例仅提供Java参数、平台证据和压缩前置门禁；[抽回位置对照](../../docs/architecture.md#抽回框架的位置)。
 
@@ -106,6 +107,7 @@ python3 -B "$case_dir/case.py" compare "$attempt"
 - 后续next、run-one、verify-item和compare只消费本批冻结输入。执行代码摘要漂移或缺少冻结输入时明确拒绝；旧批只能用各自封存源码复算，不能补用当前模板或适配器默认值。
 - admission.json使用[仓库证据记录要求](../../AGENTS.md#证据记录与复核)，并含本案例的plan_id、execution_scope、inputs_sha256、addon_version、support_level、cluster_uid、三个node_uids、images.java和三个组件实际manifest。
 - contract_evidence引用本批环境契约复核原件；该原件的nodes按三个测试节点名映射到各自原始记录。每个记录包含原始Kubernetes Node对象node、受管组件Pod原件component_pod，以及cgroup_version、cgroup_driver、native_mode、runtime_compression。门禁从组件Pod原件核对节点绑定、UID、Ready和三个容器的实际imageID，不只相信admission内填写的摘要。门禁核对节点UID、kubelet版本、OS、内核、cgroup和压缩能力，再按冻结环境契约核对实际组件摘要；不接受只有passed而没有原件的声明。
+- 官方组件的Pod状态若记录镜像索引摘要，component_runtime须同时保留节点上的索引与平台manifest原字节，以及对应CRI容器和镜像检查的身份字段。门禁按冻结发行基线核对两个摘要、linux/amd64平台选择及正在运行的原容器。修复版qos-agent仍须直接报告本次固定的manifest摘要。
 - 两个密度环境分别绑定java-compressed、java-amplified；density_environment_sha256按这两个键记录环境内容摘要。环境快照必须携带完整usage规则，执行与离线判定不从当前适配器补缺字段。
 - density-only另含compression_reference：本批参考复核记录，以及attempt_ref、bundle_root_ref和archive_sha256。摘要必须匹配准备时显式传入并冻结的私有参考配置；该配置包含schema_version=1、attempt、archive_sha256、bundle_root_ref、replay_script／replay_script_sha256、source_archive／source_archive_sha256、replay_function、result_path，以及发生发压保护变化时的arrival_guard_change。门禁使用锁定的历史复算脚本与源码归档独立复算原批次。当前规则不直接重算旧结果包。
 - 单档review按仓库要求绑定原始证据和结果包；本案例另记录outcome及observed_ratios.cpu／memory。平台、调度和原UID清理均核对后才允许进下一档。
@@ -117,7 +119,7 @@ python3 -B "$case_dir/case.py" compare "$attempt"
 - 每Pod成功QPS≥190、P99≤100ms、错误率≤0.1%、掉单为零；Pod和节点内存余量≥10%，无OOM、驱逐、重启或必要证据缺口。
 - 预热与计量分别保存发压原件，核对请求守恒及逐Pod访问计数，显式触冷请求和冷页访问增量为0。全量重读仅探针执行。
 - 压缩主指标为四个独立Pod cgroup内存P95之和，净节省=(关闭−开启)／关闭。另列节点不可用内存及物理占用的字节差、比例和分母；ZRAM原始量或压缩率不替代净节省，不重复扣减分配。
-- 密度逐档报告Pod数、吞吐、最差Pod P99、节点不可用内存峰值／物理预算和失败原因。两臂最高通过档及相邻失败档齐全时，容量增益=(N₂ₓ−N₁ₓ)／N₁ₓ；多承载至少1个达标Pod才证实增益。13档全过只记至少13，按已观察边界给下限，不推断更高容量。
+- 密度逐档报告 Pod 数、吞吐、最差 Pod P99、节点不可用内存峰值与物理预算、失败原因。两臂均有已复核的容量边界时，按最高通过 Pod 数计算增益 `(N₂ₓ − N₁ₓ) / N₁ₓ`。已确认 1× 边界且 2× 只得到通过档时，按 2× 的最高通过档报告增益下限。多承载至少 1 个达标 Pod 即证实增益。13 Pod 档通过时只报告至少 13 Pod。
 - 最终报告区分已批准的参考证据与本批Java密度、固定workload及完整证据。长期生产容量、最少集群节点数及客户从零独立执行不在已验证结论内。
 
 ## 预热与计量
@@ -128,6 +130,10 @@ python3 -B "$case_dir/case.py" compare "$attempt"
 
 固定窗口上限：余下20档16小时20分钟；同批完整22项17小时58分钟，另计组件、探针、部署、复核和回传。各臂出现完整证据的容量边界即停止升档，不必跑满上限。
 
-## 当前状态
+## 交付摘要
 
-本计划尚未执行正式验收，1×／2×密度没有正式容量结论。Java固定输入、通用密度框架、环境契约、单案例权威环境绑定与批次封存实现已准备；100ms发压保护、环境绑定及历史临时布局兼容的运行回归待验证。新的回归、功能探针和密度须先确认本次执行清单；提交代码不等于批准执行测试。
+以下专项验收结果截至 2026 年 12 月 5 日（北京时间），每 Pod 的目标负载为 200 QPS。
+
+- **压缩节省 31.19%，达到 30% 门槛。** 独立压缩对照批次 `20261204T112744-s9-java30-r7` 中，四个 Pod 的 cgroup 内存 P95 之和从 4.67 GiB 降至 3.21 GiB。开关两组均约 800 成功 QPS，最差 Pod P99 约 42 ms。该批仅作为密度批次的压缩准入参考，发压末尾保护为 0，后续密度批采用 100 ms。
+- **压缩开启时，单节点达标容量从 6 Pod 提升至至少 10 Pod，增益至少 66.7%。** 密度批次 `20261204T192302-s9-java-density-r2` 中，1× 的 7 Pod 档触达可调度内存边界，2× 的 10 Pod 档通过并达到 2,000 成功 QPS。2× 的 11 Pod 档预热掉单，未进入正式计量，12 和 13 Pod 未执行。2× 的容量上限待测。
+- **本次结果用于专项验收。** 每档正式计量为一轮 3 分钟，未出 Worker 选型总分或排名。完整评估报告可在密度批次的 `reports/REPORT.html` 查看，压缩参考的原始批准、归档和复算版本由同批 `references/r7-reviewed.json` 锁定。

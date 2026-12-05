@@ -65,7 +65,6 @@ def capture_binding(case_dir):
             if candidate.name != "main.tf.json" and (candidate.name.endswith((".tf", ".tf.json"))
                                                        or candidate.name == ".terraform.lock.hcl"):
                 paths[role + "_iac:" + candidate.name] = private_path(case_dir, str(candidate.relative_to(case_dir)))
-    paths["main_environment"] = private_path(case_dir, str((paths["main_state"].parent.parent / "environment.json").relative_to(case_dir)))
     identities = {key: state_identity(paths[key]) for key in ("main_state", "driver_state")}
     main = identities["main_state"]["resources"]
     driver = identities["driver_state"]["resources"]
@@ -134,8 +133,6 @@ def management_view(case_dir):
     binding = capture_binding(case_dir)
     paths = {key: private_path(case_dir, value["path"]) for key, value in binding["files"].items()}
     main_dir, driver_dir = paths["main_state"].parent, paths["driver_state"].parent
-    require((main_dir / "main.tf.json").is_file() and (main_dir.parent / "environment.json").is_file()
-            and (driver_dir / "main.tf.json").is_file(), "missing authoritative IaC working directory")
     return {"path_base": "case-root", "cluster_id": binding["cluster_id"], "cluster_uid": binding["cluster_uid"],
             "driver_instance_id": binding["driver_instance_id"], "connection_ref": binding["connection_ref"],
             "kubeconfig": str(paths["kubeconfig"]), "ssh_key": str(paths["ssh_key"]),

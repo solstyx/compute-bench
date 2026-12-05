@@ -37,7 +37,6 @@ def management_fixture(root, environment):
                  ".environment/inspected-environment.json": {"id": environment["id"], "context": "fixture-context",
                                                              "cluster_uid": index["cluster_uid"]},
                  str(Path(main).parent / "main.tf.json"): {},
-                 str(Path(main).parent.parent / "environment.json"): environment,
                  str(Path(driver).parent / "main.tf.json"): {}}
     for name, value in documents.items():
         path = root / name

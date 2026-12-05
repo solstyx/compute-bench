@@ -1,6 +1,8 @@
 """Offline regression for sealed Java inputs, environment contracts and explicit scopes."""
 
+from base64 import b64encode
 from copy import deepcopy
+from hashlib import sha256
 import io
 import json
 import os
@@ -293,6 +295,29 @@ class JavaCaseTests(unittest.TestCase):
             admission["contract_evidence"]["sha256"] = file_hash(index_path)
             with self.assertRaisesRegex(BenchError, "observed component containers"):
                 qualification.check_contract(root, admission, inputs)
+
+    def test_official_image_index_requires_digest_and_live_container_evidence(self):
+        config = "sha256:" + "a" * 64
+        manifest_bytes = json.dumps({"config": {"digest": config}}).encode()
+        manifest = "sha256:" + sha256(manifest_bytes).hexdigest()
+        index_bytes = json.dumps({"manifests": [
+            {"platform": {"os": "linux", "architecture": "amd64"}, "digest": manifest}
+        ]}).encode()
+        official = {"index": "sha256:" + sha256(index_bytes).hexdigest()}
+        ref = "registry.example/test@" + official["index"]
+        status = {"ready": True, "imageID": ref, "containerID": "containerd://approved"}
+        runtime = {"index_bytes_base64": b64encode(index_bytes).decode(),
+                   "manifest_bytes_base64": b64encode(manifest_bytes).decode(),
+                   "container_inspect": {"status": {"id": "approved", "state": "CONTAINER_RUNNING", "imageRef": ref}},
+                   "image_inspect": {"status": {"id": config, "repoDigests": [ref]}}}
+        qualification.check_component_image(status, manifest, "linux/amd64", official, runtime)
+        with self.assertRaisesRegex(BenchError, "observed component containers"):
+            qualification.check_component_image(status, manifest, "linux/amd64", official, None)
+        with self.assertRaisesRegex(BenchError, "observed component containers"):
+            qualification.check_component_image(status, manifest, "linux/amd64", None, runtime)
+        runtime["container_inspect"]["status"]["id"] = "other-container"
+        with self.assertRaisesRegex(BenchError, "observed component containers"):
+            qualification.check_component_image(status, manifest, "linux/amd64", official, runtime)
 
     def test_private_reference_stays_inside_the_single_case(self):
         with tempfile.TemporaryDirectory() as tmp:
